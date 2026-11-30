@@ -1,10 +1,15 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import EscolherArquivo from "./EscolherArquivo";
 
-/** Escolhe a foto ou o PDF do comprovante. Foto é reduzida (até 1800 px) para caber; PDF vai como está (até 4 MB). */
-export default function ComprovanteInput({ opcional = false }: { opcional?: boolean }) {
+/**
+ * Escolhe a foto ou o PDF do comprovante. Foto é reduzida (até 1800 px) para caber; PDF vai como está (até 4 MB).
+ * cameraDireta: mostra o botão grande "Tirar foto" (abre a câmera do celular na hora) + "Galeria ou PDF", com a prévia da foto.
+ */
+export default function ComprovanteInput({ opcional = false, cameraDireta = false }: { opcional?: boolean; cameraDireta?: boolean }) {
   const [arq, setArq] = useState(""), [nome, setNome] = useState(""), [erro, setErro] = useState("");
+  const cam = useRef<HTMLInputElement>(null), gal = useRef<HTMLInputElement>(null);
+  const pegar = (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) escolher(f); };
   function escolher(f: File) {
     setErro(""); setArq(""); setNome("");
     if (f.type === "application/pdf") {
@@ -30,6 +35,30 @@ export default function ComprovanteInput({ opcional = false }: { opcional?: bool
     img.onerror = () => setErro("Não consegui abrir essa imagem.");
     img.src = url;
   }
+  const exigir = !opcional && (
+    <input className="anexo-ok" tabIndex={-1} aria-hidden="true" required value={arq ? "ok" : ""} onChange={() => {}}
+      ref={(el) => el?.setCustomValidity(arq ? "" : "Tire a foto ou escolha o arquivo do recibo.")} />
+  );
+  if (cameraDireta) return (
+    <div className="foto-direta">
+      <div className="foto-direta-botoes anexo-campo">
+        <button type="button" className="btn foto-camera" onClick={() => cam.current?.click()}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></svg>
+          {arq ? "Tirar outra foto" : "Tirar foto do recibo"}
+        </button>
+        <button type="button" className="btn sec" onClick={() => gal.current?.click()}>Galeria ou PDF</button>
+        {exigir}
+      </div>
+      <input ref={cam} type="file" accept="image/*" capture="environment" onChange={pegar} hidden />
+      <input ref={gal} type="file" accept="image/*,application/pdf" onChange={pegar} hidden />
+      {arq && (arq.startsWith("data:image/")
+        ? <img className="foto-previa" src={arq} alt="Prévia do recibo" />
+        : <span className="anexo-nome" title={nome}>📎 {nome}</span>)}
+      {erro && <span style={{ color: "var(--erro)", fontSize: ".82rem" }}>{erro}</span>}
+      <input type="hidden" name="arq" value={arq} />
+      <input type="hidden" name="arqNome" value={nome} />
+    </div>
+  );
   return (
     <>
       <span className="anexo-campo">

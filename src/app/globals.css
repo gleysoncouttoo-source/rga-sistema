@@ -353,3 +353,12 @@ details > summary.btn::-webkit-details-marker { display: none; }
 .recibo-valor { margin-left: 4px; font-variant-numeric: tabular-nums; }
 .recibo-acoes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 640px) { .recibo-lista li { flex-wrap: wrap; } .recibo-acoes { width: 100%; justify-content: flex-start; padding-left: 64px; } }
+.recibo-form .inteiro { grid-column: 1 / -1; }
+.foto-direta { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.foto-direta-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.foto-camera { display: inline-flex; align-items: center; gap: 8px; background: var(--acento); color: var(--grafite); border-color: var(--acento); }
+.foto-camera:hover { background: var(--acento-escuro); border-color: var(--acento-escuro); }
+.foto-previa { max-width: 220px; max-height: 260px; border-radius: 10px; border: 1px solid var(--borda); object-fit: contain; background: #fff; }
+.campo-valor { color: var(--texto); }
+.campo-valor input { font-size: 1.25rem; font-weight: 800; border: 2px solid var(--acento); font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .foto-direta-botoes, .foto-direta-botoes .btn { width: 100%; } .foto-camera { justify-content: center; padding: 14px; font-size: 1.05rem; } }

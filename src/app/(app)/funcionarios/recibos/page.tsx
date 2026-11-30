@@ -35,7 +35,7 @@ async function anexar(form: FormData) {
   const f = funcionarioId ? await db.funcionario.findUnique({ where: { id: funcionarioId } }) : null;
   if (!f) redirect(aviso(url, "erro", "Escolha o colaborador."));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(quando)) redirect(aviso(url, "erro", "Escolha o dia do pagamento."));
-  if (Number.isNaN(valor)) redirect(aviso(url, "erro", "Valor inválido. Use por exemplo 1.850,00 ou deixe em branco."));
+  if (valor == null || Number.isNaN(valor)) redirect(aviso(url, "erro", "Indique o valor pago. Ex.: 1.850,00"));
   const m = String(form.get("arq") || "").match(/^data:([\w/.+-]+);base64,(.+)$/);
   if (!m) redirect(aviso(url, "erro", "Escolha a foto ou o PDF do recibo."));
   const dados = Buffer.from(m[2], "base64");
@@ -116,25 +116,24 @@ export default async function Recibos({ searchParams }: { searchParams: Promise<
       {sp.erro && <div className="aviso erro">{sp.erro}</div>}
 
       {edita && (
-        <details className="card recibo-novo" open={recibos.length === 0 || undefined}>
+        <details className="card recibo-novo" open>
           <summary><b>+ Anexar recibo</b> <span className="suave">foto do recibo assinado ou PDF</span></summary>
-          <form action={anexar} className="campos" style={{ marginTop: 14 }}>
+          <form action={anexar} className="campos recibo-form" style={{ marginTop: 14 }}>
             <input type="hidden" name="voltar" value={base} />
+            <div className="inteiro"><ComprovanteInput cameraDireta /></div>
             <label>Colaborador
               <select name="funcionarioId" defaultValue={fSel ?? ""} required>
                 <option value="" disabled>Escolha…</option>
                 {funcs.filter((f) => f.ativo || f.id === fSel).map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
               </select>
             </label>
-            <label>Dia do pagamento<input type="date" name="data" defaultValue={diaPadrao} max={hojeDia} required /></label>
+            <label className="campo-valor">Valor pago (R$)<input name="valor" inputMode="decimal" placeholder="0,00" required /></label>
+            <label>Dia do pagamento <span className="suave" style={{ fontWeight: 400 }}>(hoje; mude se precisar)</span><input type="date" name="data" defaultValue={diaPadrao} max={hojeDia} required /></label>
             <label>Tipo
               <select name="tipo" defaultValue="Salário">{TIPOS_RECIBO.map((t) => <option key={t}>{t}</option>)}</select>
             </label>
-            <label>Valor (opcional)<input name="valor" inputMode="decimal" placeholder="Ex.: 1.850,00" /></label>
-            <label style={{ gridColumn: "1 / -1" }}>Observação (opcional)<input name="obs" maxLength={300} placeholder="Ex.: 1ª quinzena, pago no Pix" /></label>
-            <div className="linha-form" style={{ gridColumn: "1 / -1", alignItems: "center" }}>
-              <ComprovanteInput />
-              <span style={{ flex: 1 }} />
+            <label className="inteiro">Observação (opcional)<input name="obs" maxLength={300} placeholder="Ex.: 1ª quinzena, pago no Pix" /></label>
+            <div className="inteiro" style={{ display: "flex", justifyContent: "flex-end" }}>
               <BotaoEnviando enviando="Guardando…">Guardar recibo</BotaoEnviando>
             </div>
           </form>
