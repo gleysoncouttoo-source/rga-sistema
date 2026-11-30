@@ -26,6 +26,7 @@ export default async function Editar({
   const verSal = pode(u.permissoes, "funcionarios", "ver_salario");
   const podeEditar = pode(u.permissoes, "funcionarios", "editar");
   const ch = custoHora(f.salario, cfg, f);
+  const recibos = verSal ? await db.reciboPagamento.findMany({ where: { funcionarioId: f.id }, select: { id: true, data: true, tipo: true, valor: true, mime: true }, orderBy: [{ data: "desc" }, { criadoEm: "desc" }], take: 8 }) : [];
   const mes = mesAtual();
   const [a, m] = mes.split("-").map(Number);
   const ponto = (await cartoes(dia(`${mes}-01`), new Date(Date.UTC(a, m, 0, 12)), f.id)).get(f.id);
@@ -53,6 +54,24 @@ export default async function Editar({
           <p>{f.cargo} · {f.setor ?? "sem setor"} · {f.tipoContrato}</p>
         )}
       </div>
+      {verSal && (
+        <>
+          <div className="topo" style={{ marginTop: 24 }}>
+            <h2 style={{ margin: 0 }}>Recibos de pagamento</h2>
+            <Link className="btn sec peq" href={`/funcionarios/recibos?f=${f.id}`}>Ver todos / anexar</Link>
+          </div>
+          <div className="card tabela">
+            {recibos.length === 0 ? <p className="suave" style={{ margin: 0 }}>Nenhum recibo guardado ainda.</p> : (
+              <table>
+                <thead><tr><th>Dia</th><th>Tipo</th><th className="n">Valor</th><th></th></tr></thead>
+                <tbody>{recibos.map((r) => (
+                  <tr key={r.id}><td>{r.data.toLocaleDateString("pt-BR", { timeZone: "UTC" })}</td><td>{r.tipo}</td><td className="n">{r.valor ? brl(r.valor) : "—"}</td><td><a href={`/funcionarios/recibos/arquivo/${r.id}`} target="_blank" rel="noopener">{r.mime.startsWith("image/") ? "Ver foto" : "Ver PDF"}</a></td></tr>
+                ))}</tbody>
+              </table>
+            )}
+          </div>
+        </>
+      )}
       <h2>Últimos apontamentos</h2>
       <div className="card tabela">
         {aps.length === 0 ? <p className="suave">Nenhum apontamento ainda.</p> : (

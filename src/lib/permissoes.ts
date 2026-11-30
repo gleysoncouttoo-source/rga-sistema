@@ -30,6 +30,7 @@ export const ABAS = [
   { id: "funcionarios", nome: "Colaboradores", href: "/funcionarios", modulo: "funcionarios" },
   { id: "ponto", nome: "Cartão de ponto", href: "/funcionarios/ponto", modulo: "funcionarios" },
   { id: "folha", nome: "Folha do mês", href: "/funcionarios/folha", modulo: "funcionarios" },
+  { id: "recibos", nome: "Recibos de pagamento", href: "/funcionarios/recibos", modulo: "funcionarios" },
   { id: "historico", nome: "Histórico", href: "/historico", modulo: "historico" },
   { id: "usuarios", nome: "Usuários e perfis", href: "/usuarios", modulo: "usuarios" },
   { id: "apontar", nome: "Apontar produção", href: "/apontar", modulo: null },
@@ -45,7 +46,7 @@ export const GRUPOS_MENU: { nome: string; abas: string[] }[] = [
   { nome: "Compras", abas: ["compras"] },
   { nome: "Sambot", abas: ["sambot"] },
   { nome: "Financeiro", abas: ["financeiro", "custos", "despesas-custo", "lucros"] },
-  { nome: "Colaboradores", abas: ["funcionarios", "ponto", "folha"] },
+  { nome: "Colaboradores", abas: ["funcionarios", "ponto", "folha", "recibos"] },
   { nome: "Histórico", abas: ["historico"] },
   { nome: "Usuários e perfis", abas: ["usuarios"] },
 ];

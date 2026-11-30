@@ -336,3 +336,20 @@ details > summary.btn { list-style: none; }
 details > summary.btn::-webkit-details-marker { display: none; }
 .form-midia input, .form-midia select, .form-midia textarea { width: 100%; box-sizing: border-box; min-width: 0; }
 @media (max-width: 760px) { .card:has(> .contatos) { grid-template-columns: 1fr !important; } }
+
+/* Recibos de pagamento (Colaboradores) */
+.recibo-novo > summary { cursor: pointer; list-style: none; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.recibo-novo > summary::-webkit-details-marker { display: none; }
+.recibo-novo > summary b { color: var(--texto); text-decoration: underline; text-decoration-color: var(--acento); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.recibo-dia { margin-bottom: 12px; padding-top: 12px; }
+.recibo-dia-topo { border-left: 4px solid var(--acento); padding-left: 10px; margin-bottom: 8px; }
+.recibo-lista { list-style: none; margin: 0; padding: 0; }
+.recibo-lista li { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--linha); }
+.recibo-lista li:first-child { border-top: 0; }
+.recibo-mini { flex: 0 0 52px; height: 52px; border-radius: 10px; overflow: hidden; border: 1px solid var(--borda); background: var(--grafite); display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.recibo-mini img { width: 100%; height: 100%; object-fit: cover; }
+.recibo-mini span { color: var(--acento); font-weight: 800; font-size: .8rem; }
+.recibo-info { flex: 1; min-width: 0; }
+.recibo-valor { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.recibo-acoes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 640px) { .recibo-lista li { flex-wrap: wrap; } .recibo-acoes { width: 100%; justify-content: flex-start; padding-left: 64px; } }

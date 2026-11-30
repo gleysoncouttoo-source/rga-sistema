@@ -92,6 +92,7 @@ model Funcionario {
   pontoTotais       PontoTotal[]
   afastamentos      PontoAfastamento[]
   folhas            FolhaPessoa[]
+  recibos           ReciboPagamento[]
   ativo             Boolean            @default(true)
   observacoes       String?
   usuario           Usuario?
@@ -923,4 +924,24 @@ model PontoTotal {
   atualizadoEm  DateTime    @updatedAt
 
   @@unique([funcionarioId, mes])
+}
+
+// Recibo de pagamento assinado/guardado de cada colaborador (foto ou PDF), organizado pelo dia do pagamento.
+model ReciboPagamento {
+  id            Int         @id @default(autoincrement())
+  funcionarioId Int
+  funcionario   Funcionario @relation(fields: [funcionarioId], references: [id], onDelete: Cascade)
+  data          DateTime // dia do pagamento (meio-dia UTC)
+  tipo          String // Salário, Adiantamento (vale), Férias, 13º salário, Rescisão, Hora extra, Outro
+  valor         Float?
+  observacao    String?
+  nome          String // nome do arquivo
+  mime          String
+  tamanho       Int
+  dados         Bytes
+  usuario       String?
+  criadoEm      DateTime    @default(now())
+
+  @@index([data])
+  @@index([funcionarioId, data])
 }
