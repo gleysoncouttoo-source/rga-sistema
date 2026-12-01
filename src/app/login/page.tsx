@@ -29,9 +29,6 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         <p className="suave" style={{ marginTop: 18 }}>
           Ainda não tem login? <a href="/cadastro">Criar conta</a>
         </p>
-        <p className="suave">
-          Operador da produção? <a href="/apontar">Registrar produção</a>
-        </p>
       </div>
     </main>
   );
