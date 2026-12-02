@@ -5,6 +5,7 @@ import { pode } from "@/lib/permissoes";
 import { brl, num } from "@/lib/formato";
 import { acaoExcluirItem, acaoNovoItem } from "@/lib/acoesProdutos";
 import FotoInput from "@/components/FotoInput";
+import { calculadoraPeso } from "@/lib/pesoPartes";
 import Excluir from "@/components/Excluir";
 
 const ABAS = [
@@ -18,14 +19,16 @@ export default async function Produtos({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const aba = ABAS.some((a) => a.id === sp.aba) ? sp.aba! : "produto";
   const q = sp.q?.trim();
-  const [lista, contagem] = await Promise.all([
+  const [lista, contagem, todos] = await Promise.all([
     db.item.findMany({
       where: { ativo: true, tipo: aba, ...(q ? { OR: [{ nome: { contains: q, mode: "insensitive" } }, { codigo: { contains: q, mode: "insensitive" } }] } : {}) },
       include: { passos: { orderBy: { ordem: "asc" }, include: { operacao: true } }, _count: { select: { componentes: true, usadoEm: true } } },
       orderBy: [{ codigo: "asc" }, { nome: "asc" }],
     }),
     db.item.groupBy({ by: ["tipo"], where: { ativo: true }, _count: true }),
+    db.item.findMany({ select: { id: true, codigo: true, nome: true, tipo: true, origem: true, unidade: true, precoCompra: true, pesoUnitKg: true, componentes: { select: { filhoId: true, quantidade: true } } } }),
   ]);
+  const pesos = calculadoraPeso(todos);
   const cont = new Map(contagem.map((c) => [c.tipo, c._count]));
   const cria = pode(u.permissoes, "produtos", "criar"), exclui = pode(u.permissoes, "produtos", "excluir");
   const semProcesso = lista.filter((i) => !i.passos.length).length;
@@ -41,12 +44,14 @@ export default async function Produtos({ searchParams }: { searchParams: Promise
       <p className="suave">Cada produto tem as peças que vão nele e cada peça tem o seu processo até ficar pronta para a montagem (ex.: Espelho L.O: estampa → pintura → lixa → verniz). A Produção segue esse processo.{semProcesso > 0 && <> <b>{semProcesso}</b> nesta aba ainda sem processo.</>}</p>
       <div className="card tabela">
         <table>
-          <thead><tr><th>Produto</th><th>SKU</th>{aba === "produto" && <th className="n">Preço</th>}<th className="n">{aba === "peca" ? "Usada em" : "Peças"}</th><th className="n">Estoque</th><th>Processo</th>{exclui && <th></th>}</tr></thead>
+          <thead><tr><th>Produto</th><th>SKU</th>{aba === "produto" && <th className="n">Preço</th>}<th className="n">Peso (kg)</th><th className="n">Gasto MP</th><th className="n">{aba === "peca" ? "Usada em" : "Peças"}</th><th className="n">Estoque</th><th>Processo</th>{exclui && <th></th>}</tr></thead>
           <tbody>{lista.map((i) => (
             <tr key={i.id}>
               <td><Link href={`/produtos/${i.id}`} className="com-foto" style={{ color: "inherit" }}><span className="mini">{i.foto ? <img src={i.foto} alt="" /> : "sem foto"}</span><span className="t"><b>{i.nome}</b>{i.setor && <small>{i.setor}</small>}</span></Link></td>
               <td>{i.codigo}</td>
               {aba === "produto" && <td className="n">{brl(i.precoVenda)}</td>}
+              <td className="n">{num(pesos.pesoTotal(i.id), 3)}</td>
+              <td className="n">{brl(pesos.gasto(i.id))}</td>
               <td className="n">{num(aba === "peca" ? i._count.usadoEm : i._count.componentes)}</td>
               <td className="n">{num(i.estoque)}</td>
               <td>{i.passos.length ? <span className="suave">{i.passos.map((p) => p.operacao.nome).join(" → ")}</span> : <span className="selo alerta">sem processo</span>}</td>

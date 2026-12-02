@@ -362,3 +362,9 @@ details > summary.btn::-webkit-details-marker { display: none; }
 .campo-valor { color: var(--texto); }
 .campo-valor input { font-size: 1.25rem; font-weight: 800; border: 2px solid var(--acento); font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .foto-direta-botoes, .foto-direta-botoes .btn { width: 100%; } .foto-camera { justify-content: center; padding: 14px; font-size: 1.05rem; } }
+
+/* peso e gasto de cada parte (formato da planilha) */
+.tab-pesos tr.grupo td { background: #F7F8F9; font-weight: 800; font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--suave); padding-top: 9px; padding-bottom: 9px; }
+.tab-pesos tr.subtotal td { background: var(--acento-claro); font-weight: 800; }
+.tab-pesos tr.total td { background: var(--grafite); color: #fff; font-weight: 800; font-size: 1rem; }
+.tab-pesos td.n, .tab-pesos th.n { white-space: nowrap; }

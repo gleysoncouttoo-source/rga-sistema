@@ -2,18 +2,19 @@
 //   material (estrutura do Estoque) + mão de obra (operações ligadas às peças, valor da tela de Custos) + despesas + extra por unidade
 // Despesas da fechadura = contas pagas do mês marcadas em Custos → Contas no custo, divididas pelo tempo de produção
 // (R$ por hora de produção × horas que a fechadura leva).
-// Sem contas marcadas (ou peça/conjunto), usa o % de despesas do Lucros.
+// Sem contas marcadas (ou peça/conjunto), usa o % de energia e frete sobre o material (como na planilha: 20% + 10%).
 import "server-only";
 import { db } from "@/lib/db";
 import { custoHora, lerConfig } from "@/lib/config";
 import { custosHoraReais } from "@/lib/folha";
 import { contasDoMes, mesDoCusto } from "@/lib/despesasCusto";
 
-export type CfgLucro = { impostoVendaPct: number; custoExtraPct: number; custoExtraUnidade: number };
+export type CfgLucro = { impostoVendaPct: number; custoExtraPct: number; custoExtraUnidade: number; moPctPlanilha: number };
 export async function lerCfgLucro(): Promise<CfgLucro> {
-  const rows = await db.configuracao.findMany({ where: { chave: { in: ["impostoVendaPct", "custoExtraPct", "custoExtraUnidade"] } } });
+  const rows = await db.configuracao.findMany({ where: { chave: { in: ["impostoVendaPct", "custoExtraPct", "custoExtraUnidade", "moPctPlanilha"] } } });
   const m = Object.fromEntries(rows.map((r) => [r.chave, Number(r.valor)]));
-  return { impostoVendaPct: m.impostoVendaPct ?? 0, custoExtraPct: m.custoExtraPct ?? 0, custoExtraUnidade: m.custoExtraUnidade ?? 0 };
+  // moPctPlanilha: mão de obra da planilha (% do material) para o produto que ainda não tem nenhuma operação medida
+  return { impostoVendaPct: m.impostoVendaPct ?? 0, custoExtraPct: m.custoExtraPct ?? 0, custoExtraUnidade: m.custoExtraUnidade ?? 0, moPctPlanilha: m.moPctPlanilha ?? 30 };
 }
 
 /** Mão de obra por peça de cada operação: real dos últimos 30 dias quando tem apontamento, senão no recorde. Mesma conta da tela de Custos. */
@@ -54,7 +55,7 @@ export async function moPorOperacao(dias = 30) {
   return { mo: m, seg, temSalario: chFabrica != null };
 }
 
-export type CustoUnit = { material: number; mo: number; despesas: number; despesasDe: "contas" | "pct"; extra: number; total: number; pecasSemMo: string[]; seg: number; semTempo: string[] };
+export type CustoUnit = { material: number; mo: number; moEstimado: boolean; despesas: number; despesasDe: "contas" | "pct"; extra: number; total: number; pecasSemMo: string[]; seg: number; semTempo: string[] };
 
 /** Tempo em texto curto: "12 min 30 s", "1 h 05 min". */
 export function tempoTxt(seg: number | null | undefined) {
@@ -118,9 +119,13 @@ export async function custosUnitarios(cfgL?: CfgLucro, dias = 30, mes?: string) 
   };
   const fn = (id: number): CustoUnit => {
     const b = base(id);
-    const porContas = mapa.get(id)?.tipo === "produto" && modo !== "pct";
-    const despesas = !porContas ? (b.material + b.mo) * cfg.custoExtraPct / 100 : modo === "tempo" ? (b.seg / 3600) * rateio.porHora! : rateio.porUnidade!;
-    return { material: b.material, mo: b.mo, despesas, despesasDe: porContas ? "contas" : "pct", extra: cfg.custoExtraUnidade, total: b.material + b.mo + despesas + cfg.custoExtraUnidade, pecasSemMo: [...b.semMo], seg: b.seg, semTempo: [...b.semTempo] };
+    const ehProduto = mapa.get(id)?.tipo === "produto";
+    // produto sem nenhuma mão de obra medida (sem salário, cronômetro nem recorde): usa o % da planilha sobre o material
+    const moEstimado = ehProduto && !(b.mo > 0) && cfg.moPctPlanilha > 0;
+    const mo = moEstimado ? b.material * cfg.moPctPlanilha / 100 : b.mo;
+    const porContas = ehProduto && modo !== "pct";
+    const despesas = !porContas ? b.material * cfg.custoExtraPct / 100 : modo === "tempo" ? (b.seg / 3600) * rateio.porHora! : rateio.porUnidade!;
+    return { material: b.material, mo, moEstimado, despesas, despesasDe: porContas ? "contas" : "pct", extra: cfg.custoExtraUnidade, total: b.material + mo + despesas + cfg.custoExtraUnidade, pecasSemMo: [...b.semMo], seg: b.seg, semTempo: [...b.semTempo] };
   };
   return Object.assign(fn, { temSalario, cfg, rateio });
 }

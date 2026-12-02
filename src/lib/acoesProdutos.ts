@@ -158,3 +158,25 @@ export async function acaoPasso(form: FormData) {
   revalidatePath(destino.split("?")[0]);
   revalidatePath(`/produtos/${pagina}`);
 }
+
+/** Peso de 1 peça: kg da matéria-prima escolhida na estrutura da peça (troca a matéria-prima medida em kg que estava antes). */
+export async function acaoPesoPeca(form: FormData) {
+  const u = await exigir("produtos", "editar");
+  const id = nn(form.get("id")), mpId = nn(form.get("mpId"));
+  const g = String(form.get("peso") ?? "").trim().replace(",", ".");
+  const kg = Number(g);
+  if (!mpId || !(kg > 0)) volta(id, "erro", "Escolha a matéria-prima e informe o peso em kg (ex.: 0,038).");
+  const [peca, mp] = await Promise.all([db.item.findUniqueOrThrow({ where: { id } }), db.item.findUniqueOrThrow({ where: { id: mpId } })]);
+  if (mp.tipo !== "materia_prima") volta(id, "erro", "Escolha uma matéria-prima.");
+  // quantidade guardada na unidade da matéria-prima (kg direto; chapa/barra em unidades pelo peso de 1 unidade)
+  const q = mp.unidade === "kg" ? kg : mp.pesoUnitKg ? kg / mp.pesoUnitKg : null;
+  if (q == null) volta(id, "erro", `${mp.nome} é contada em ${mp.unidade}. Informe o peso de 1 ${mp.unidade} em Matéria-prima primeiro.`);
+  const outras = await db.componente.findMany({ where: { paiId: id, filhoId: { not: mpId }, filho: { tipo: "materia_prima" } } });
+  if (outras.length) await db.componente.deleteMany({ where: { id: { in: outras.map((o) => o.id) } } });
+  await db.componente.upsert({ where: { paiId_filhoId: { paiId: id, filhoId: mpId } }, update: { quantidade: q! }, create: { paiId: id, filhoId: mpId, quantidade: q! } });
+  await auditar(u.nome, "alterou peso", `${peca.nome}: ${String(kg).replace(".", ",")} kg de ${mp.nome}`);
+  revalidatePath(`/produtos/${id}`);
+  revalidatePath("/produtos");
+  revalidatePath("/custos");
+  volta(id, "ok", `Peso salvo: ${String(kg).replace(".", ",")} kg de ${mp.nome}.`);
+}
