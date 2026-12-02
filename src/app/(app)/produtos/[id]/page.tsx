@@ -7,7 +7,9 @@ import { auditar, exigir } from "@/lib/auth";
 import { pode } from "@/lib/permissoes";
 import { brl, num, qtd } from "@/lib/formato";
 import { TIPOS } from "@/lib/rotulos";
-import { acaoComponente, acaoExcluirItem, acaoSalvarItem } from "@/lib/acoesProdutos";
+import { acaoComponente, acaoExcluirItem, acaoPesoPeca, acaoSalvarItem } from "@/lib/acoesProdutos";
+import { calculadoraPeso, type ItemPeso } from "@/lib/pesoPartes";
+import TabelaPesos from "@/components/TabelaPesos";
 import FotoInput from "@/components/FotoInput";
 import Excluir from "@/components/Excluir";
 import EditorProcesso from "@/components/EditorProcesso";
@@ -54,6 +56,13 @@ export default async function ProdutoPage({ params, searchParams }: { params: Pr
   const tempoPartes = it.componentes.map((c) => ({ c, seg: custo(c.filhoId).seg * c.quantidade })).filter((x) => x.seg > 0);
   const tempoProprio = Math.max(0, cu.seg - tempoPartes.reduce((s, x) => s + x.seg, 0));
   const candidatos = todos.filter((i) => i.id !== id && i.tipo !== "produto");
+  // peso e gasto de material de cada parte (formato da planilha)
+  const pesos = calculadoraPeso(todos as ItemPeso[]);
+  const montado = it.tipo === "produto" || it.tipo === "conjunto";
+  const tabPeso = montado ? pesos.partes(id) : null;
+  const pp = it.tipo === "peca" ? pesos.pesoPeca(id) : null;
+  const mpsKg = todos.filter((i) => i.tipo === "materia_prima");
+  const usadas = it.tipo === "peca" ? it.usadoEm.filter((c) => c.pai.ativo) : [];
 
   return (
     <>
@@ -107,6 +116,36 @@ export default async function ProdutoPage({ params, searchParams }: { params: Pr
             {cu.semTempo.length > 0 && ` Sem tempo ainda: ${cu.semTempo.slice(0, 4).join(", ")}${cu.semTempo.length > 4 ? "…" : "."}`}
             {cu.pecasSemMo.length > 0 && ` Peças sem operação ligada (fora da conta): ${cu.pecasSemMo.slice(0, 4).join(", ")}${cu.pecasSemMo.length > 4 ? "…" : "."}`}
           </p>
+        </div>
+      )}
+
+      {tabPeso && (
+        <>
+          <h2>Peso e gasto de cada parte (1 {it.tipo === "produto" ? "fechadura" : "unidade"})</h2>
+          <div className="card tabela"><TabelaPesos grupos={tabPeso.grupos} peso={tabPeso.peso} gasto={tabPeso.gasto} unidade={it.tipo === "produto" ? "fechadura" : "unidade"} /></div>
+        </>
+      )}
+      {pp && (
+        <div className="card">
+          <div className="linha-form" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+            <b>Peso e gasto desta peça</b>
+            <span style={{ fontSize: "1.4rem", fontWeight: 800 }}>{pp.kg != null ? `${num(pp.kg, 3)} kg` : "sem peso"} · {brl(pesos.gasto(id))}</span>
+          </div>
+          <p className="suave" style={{ marginTop: 4 }}>
+            {pp.kg != null && pp.mp ? <>{num(pp.kg, 3)} kg × {pp.mp.nome.replace(/\s*\(.*\)\s*$/, "")} a {brl(pp.mp.precoCompra)}/{pp.mp.unidade} = <b>{brl(pesos.gasto(id))}</b> de material em 1 peça.</> : "Informe o peso de 1 peça e a matéria-prima para o sistema calcular o gasto."}
+            {usadas.length > 0 && <> Vai {usadas.map((c, i) => <span key={c.paiId}>{i > 0 && ", "}{num(c.quantidade, c.quantidade % 1 ? 3 : 0)} no {c.pai.nome.toLowerCase()}</span>)}.</>}
+          </p>
+          {edita && (
+            <form action={acaoPesoPeca} className="linha-form">
+              <input type="hidden" name="id" value={id} />
+              <label>Matéria-prima<select name="mpId" defaultValue={pp.mp?.id ?? ""} required>
+                <option value="" disabled>Escolha</option>
+                {mpsKg.map((m) => <option key={m.id} value={m.id}>{m.nome.includes("R$") ? m.nome : `${m.nome} — ${brl(m.precoCompra)}/${m.unidade}`}</option>)}
+              </select></label>
+              <label>Peso de 1 peça (kg)<input name="peso" inputMode="decimal" defaultValue={pp.kg != null ? String(Math.round(pp.kg * 100000) / 100000).replace(".", ",") : ""} placeholder="0,038" required /></label>
+              <button className="btn">Salvar peso</button>
+            </form>
+          )}
         </div>
       )}
 

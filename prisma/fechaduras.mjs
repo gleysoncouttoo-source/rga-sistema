@@ -3,7 +3,7 @@
 // Só cria o que ainda não existe (pelo código), então pode rodar várias vezes sem apagar estoque ou preços alterados.
 import { FATOR_VENDA } from "./planilha-2026-11.mjs";
 
-const MP = [
+export const MP = [
   // código, nome, unidade, preço
   ["MP-ACO-9", "Aço (R$ 9,63/kg)", "kg", 9.63],
   ["MP-ACO-10", "Aço (R$ 10,70/kg)", "kg", 10.7],
@@ -11,7 +11,7 @@ const MP = [
 ];
 
 // peças fabricadas: código, nome, matéria-prima, peso em kg por peça
-const PECAS = [
+export const PECAS = [
   ["PC-TESTA", "Testa", "MP-ACO-9", 0.038],
   ["PC-CTESTA", "Contra testa", "MP-ACO-9", 0.018],
   ["PC-CAIXA", "Caixa", "MP-ACO-10", 0.043],
@@ -38,7 +38,7 @@ const PECAS = [
 ];
 
 // insumos comprados: código, nome, preço unitário
-const INSUMOS = [
+export const INSUMOS = [
   ["IN-MOLA-NOZ", "Mola do cubo noz", 0.28],
   ["IN-MOLA-TRINCO", "Mola do trinco", 0.09],
   ["IN-MOLA-LING", "Mola da lingueta", 0.05],
