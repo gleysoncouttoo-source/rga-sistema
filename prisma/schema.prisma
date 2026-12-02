@@ -198,6 +198,10 @@ model Item {
   origem         String             @default("comprado") // fabricado (produz/monta aqui) ou comprado
   setor          String? // setor que produz (Estamparia, Injeção...) — itens fabricados
   precoVenda     Float? // valor de venda (produto)
+  // preços da Área do representante no site (rgaindustria.com.br); o site lê daqui pela /api/precos
+  precoRepAvista    Float? // atacado à vista
+  precoRepCartao    Float? // cartão
+  precoRepParcelado Float? // parcelado atacado
   unidade        String             @default("un") // un, kg, m, L
   estoque        Float              @default(0) // saldo físico
   estoqueMinimo  Float              @default(0)
