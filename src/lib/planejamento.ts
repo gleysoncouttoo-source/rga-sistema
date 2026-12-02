@@ -274,7 +274,7 @@ async function avisarPedidoNovo(id: number, p: { cliente: string; numero?: strin
   if (origem !== "manual") {
     const pecas = p.itens.reduce((s, i) => s + i.quantidade, 0);
     const valor = p.itens.reduce((s, i) => s + i.quantidade * (i.precoUnitario ?? 0), 0);
-    const onde = origem === "shopee" ? "Shopee" : origem === "site" ? "site" : origem;
+    const onde = origem === "shopee" ? "Shopee" : origem === "site" ? "site" : origem === "representante" ? "representante" : origem;
     const sit = situacao === "pronto" ? "tem no estoque" : situacao === "produzir" ? "precisa produzir" : situacao ? "precisa comprar material" : "";
     await avisar("venda", {
       titulo: `Nova venda · ${onde}`,

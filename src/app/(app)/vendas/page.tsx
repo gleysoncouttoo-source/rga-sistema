@@ -39,7 +39,7 @@ export default async function Vendas({ searchParams }: { searchParams: Promise<{
               const qt = p.itens.reduce((t, i) => t + i.quantidade, 0);
               return (
                 <tr key={p.id}>
-                  <td><Link href={`/vendas/${p.id}`}>#{p.id}</Link>{p.numero && <div className="suave">{p.origem === "site" ? "site " : p.origem === "shopee" ? "Shopee " : ""}{p.numero}</div>}</td>
+                  <td><Link href={`/vendas/${p.id}`}>#{p.id}</Link>{p.numero && <div className="suave">{p.origem === "site" ? "site " : p.origem === "shopee" ? "Shopee " : p.origem === "representante" ? "" : ""}{p.numero}</div>}</td>
                   <td>{p.cliente}</td>
                   <td>{num(qt)} un · <span className="suave">{p.itens.map((i) => i.item.codigo ?? i.item.nome).slice(0, 2).join(", ")}{p.itens.length > 2 ? "…" : ""}</span></td>
                   <td className="n">{valor ? brl(valor) : "—"}</td>

@@ -949,3 +949,160 @@ model ReciboPagamento {
   @@index([data])
   @@index([funcionarioId, data])
 }
+
+// ───────── Representantes (antes na Área do representante do site rgaindustria.com.br) ─────────
+// Login próprio (não é Usuario do sistema): representante ou cliente que compra pela área.
+model Representante {
+  id           Int                 @id @default(autoincrement())
+  siteId       Int?                @unique // id na tabela usuarios do MySQL do site (dados trazidos)
+  nome         String
+  email        String              @unique
+  senhaHash    String
+  telefone     String              @default("")
+  documento    String              @default("") // CPF/CNPJ
+  empresa      String              @default("")
+  core         String              @default("") // registro no CORE
+  cidade       String              @default("")
+  uf           String              @default("")
+  regiao       String              @default("") // regiões que atende
+  tipo         String              @default("rep") // rep (representante) ou cliente (compra direto, mesmo preço)
+  status       String              @default("pendente") // pendente, ativo, bloqueado, recusado
+  trocarSenha  Boolean             @default(false)
+  comissaoPct  Float? // null = comissão padrão (Representantes → Ajustes)
+  descontoPct  Float? // desconto (+) ou acréscimo (−) em todos os preços
+  condModo     String              @default("geral") // geral, proprio, adicional
+  condTexto    String?
+  prazoEntrega String? // prazo próprio (vale mais que o do produto)
+  minimoItem   Int? // quantidade mínima por item própria
+  minimoTotal  Int? // pedido mínimo total (peças) próprio; null = padrão
+  observacao   String?
+  tentativas   Int                 @default(0)
+  bloqueadoAte DateTime?
+  aprovadoEm   DateTime?
+  ultimoAcesso DateTime?
+  criadoEm     DateTime            @default(now())
+  sessoes      RepSessao[]
+  pedidos      RepPedido[]
+  clientes     RepCliente[]
+}
+
+model RepSessao {
+  id              String        @id
+  representanteId Int
+  representante   Representante @relation(fields: [representanteId], references: [id], onDelete: Cascade)
+  expiraEm        DateTime
+  criadoEm        DateTime      @default(now())
+}
+
+model RepCliente {
+  id              Int           @id @default(autoincrement())
+  representanteId Int
+  representante   Representante @relation(fields: [representanteId], references: [id], onDelete: Cascade)
+  nome            String
+  documento       String        @default("")
+  cidade          String        @default("")
+  contato         String        @default("")
+  observacao      String?
+  pedidos         RepPedido[]
+  criadoEm        DateTime      @default(now())
+
+  @@index([representanteId])
+}
+
+model RepPedido {
+  id               Int               @id @default(autoincrement())
+  numero           Int               @unique // nº do pedido (os do site mantêm o número)
+  representanteId  Int
+  representante    Representante     @relation(fields: [representanteId], references: [id])
+  clienteId        Int?
+  cliente          RepCliente?       @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  clienteNome      String
+  clienteDocumento String            @default("")
+  clienteCidade    String            @default("")
+  clienteContato   String            @default("")
+  observacoes      String?
+  condicao         String? // atacado_avista, cartao, parcelado_atacado
+  // recebido → em_analise → aprovado → em_producao → faturado → enviado → entregue (ou cancelado)
+  status           String            @default("recebido")
+  resposta         String? // recado da R.G.A para o representante
+  descontoPct      Float?
+  total            Float             @default(0)
+  pecas            Int               @default(0)
+  comissaoPct      Float             @default(0)
+  comissaoValor    Float             @default(0)
+  comissaoStatus   String            @default("prevista") // prevista, a_pagar, paga, cancelada
+  comissaoPagaEm   DateTime?
+  notaFiscal       String?
+  previsaoEntrega  DateTime?
+  rastreio         String?
+  pedidoVendaId    Int? // venda lançada no sistema (estoque → produção → compras)
+  criadoEm         DateTime          @default(now())
+  atualizadoEm     DateTime          @default(now()) @updatedAt
+  itens            RepPedidoItem[]
+  eventos          RepPedidoEvento[]
+
+  @@index([representanteId])
+  @@index([status])
+}
+
+model RepPedidoItem {
+  id          Int       @id @default(autoincrement())
+  pedidoId    Int
+  pedido      RepPedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  produtoId   String
+  produtoNome String
+  codigo      String    @default("")
+  variacao    String    @default("")
+  quantidade  Int
+  precoUnit   Float?
+}
+
+model RepPedidoEvento {
+  id       Int       @id @default(autoincrement())
+  pedidoId Int
+  pedido   RepPedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  status   String
+  nota     String?
+  por      String
+  criadoEm DateTime  @default(now())
+}
+
+// Catálogo da área: produtos do site (mesma vitrine) + os adicionados aqui.
+model RepProduto {
+  id         String   @id // id do site (ex.: fm-ext400lo902) ou px-... (adicionado no sistema)
+  nome       String
+  categoria  String   @default("fechaduras") // fechaduras, macanetas, acessorios
+  uso        String? // externa, quarto, banheiro, sobrepor
+  acabamento String?
+  descricao  String?
+  codigo     String?
+  fotos      String   @default("[]") // JSON: endereços das fotos (ou data URL das enviadas aqui)
+  variacoes  String? // JSON: [{ nome, codigo?, foto? }]
+  origem     String   @default("site") // site ou sistema
+  oculto     Boolean  @default(false)
+  ordem      Int      @default(0)
+  criadoEm   DateTime @default(now())
+}
+
+// Preço, prazo, mínimo e SKU de cada código (ou "id|" de produto sem código). Produto do sistema com os 3 preços usa os do Item.
+model RepPreco {
+  chave     String   @id
+  avista    Float?
+  cartao    Float?
+  parcelado Float?
+  prazo     String?
+  minimo    Int?
+  sku       String?
+  oculto    Boolean  @default(false) // código escondido dos representantes
+  atualizadoEm DateTime @default(now()) @updatedAt
+}
+
+model RepMaterial {
+  id        Int      @id @default(autoincrement())
+  titulo    String
+  url       String? // link (ex.: arquivo que continua no site)
+  arquivo   String? // data URL do arquivo enviado aqui
+  nome      String   @default("")
+  tamanho   Int      @default(0)
+  criadoEm  DateTime @default(now())
+}
