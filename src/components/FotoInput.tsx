@@ -3,13 +3,13 @@ import { useState } from "react";
 import EscolherArquivo from "./EscolherArquivo";
 
 /** Escolhe uma foto (câmera ou arquivo), reduz para miniatura (320 px) e manda em um campo escondido. */
-export default function FotoInput({ name = "foto", atual }: { name?: string; atual?: string | null }) {
+export default function FotoInput({ name = "foto", atual, max = 320 }: { name?: string; atual?: string | null; max?: number }) {
   const [foto, setFoto] = useState<string>(atual ?? "");
   function escolher(f: File) {
     const url = URL.createObjectURL(f);
     const img = new Image();
     img.onload = () => {
-      const max = 320, k = Math.min(1, max / Math.max(img.width, img.height));
+      const k = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement("canvas");
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       const ctx = c.getContext("2d")!;

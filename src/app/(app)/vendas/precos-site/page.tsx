@@ -55,15 +55,14 @@ export default async function PrecosSite({ searchParams }: { searchParams: Promi
     <>
       <h1>Vendas</h1>
       <AbasVendas ativo="precos-site" />
-      {sp.ok != null && <div className="aviso ok">{sp.ok === "0" ? "Nada mudou." : `Salvo (${sp.ok} produto(s)). O site pega os preços novos em até 5 minutos.`}</div>}
+      {sp.ok != null && <div className="aviso ok">{sp.ok === "0" ? "Nada mudou." : `Salvo (${sp.ok} produto(s)). Os representantes já veem os preços novos.`}</div>}
       <p className="suave">
-        Estes são os preços que os representantes e clientes veem na <b>Área do representante</b> do site rgaindustria.com.br.
-        Mude aqui: o site busca sozinho a cada 5 minutos. No site, a aba de preços desses produtos fica só para consulta.
-        Produto com algum dos 3 preços em branco continua com o preço que está no site.
+        Estes são os preços de representante (atacado à vista, cartão e parcelado). Eles valem na <b>Área do representante</b> do sistema
+        (<a href="/representantes/catalogo">Representantes → Catálogo e preços</a>, endereço para eles: <b>/rep</b>). Produto com algum dos 3 preços em branco
+        usa o preço do catálogo dos representantes.
       </p>
-      <div className={`aviso ${lido && minutos! <= 30 ? "ok" : "alerta"}`}>
-        {lido ? <>Última vez que o site buscou os preços: <b>{dataHora(lido)}</b>{minutos! > 30 && " (faz tempo; confira se a ligação no site está ligada)"}.</> : "O site ainda não buscou os preços. A ligação começa a funcionar quando o pacote do site for publicado na Hostinger."}
-        {" "}{completos} de {todos.length} produtos com os 3 preços.
+      <div className="aviso ok">
+        {completos} de {todos.length} produtos com os 3 preços.{lido && minutos! <= 60 * 24 ? <> Última leitura pela área antiga do site: {dataHora(lido)}.</> : null}
       </div>
       <form className="linha-form" style={{ margin: "12px 0" }}>
         <input name="q" placeholder="Procurar por código ou nome" defaultValue={sp.q ?? ""} />

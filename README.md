@@ -48,6 +48,13 @@ Base do sistema da fábrica: login com perfis, cadastro de funcionários, aponta
 
 Configurações (tabela Configuracao): `folgaCompraDias` (2), `maxBoletosDia` (2, a partir daí o dia aparece como cheio), `prazoEntregaPadrao` (10 dias, quando o pedido vem sem data).
 
+## Representantes (12/2026)
+Tudo o que ficava na Área do representante do site (rgaindustria.com.br/representantes, PHP/MySQL) agora mora aqui.
+- **Para os representantes**: `/rep` (login próprio, separado do login do sistema; app instalável). Catálogo com fotos e os 3 preços (atacado à vista, cartão, parcelado) já com o desconto de cada um, prazo e mínimo; pedido montado no aparelho com cliente, condição e observações (mínimo total por pedido); **Meus pedidos** com a situação passo a passo e o recado da R.G.A; repetir pedido; **Clientes** (entram sozinhos pelo pedido); **Comissões** (prevista, a receber, recebida); conta com condições comerciais, materiais e troca de senha. Cadastro novo em `/rep/cadastro` (fica aguardando aprovação; aviso no celular).
+- **Para a R.G.A** (menu Representantes, módulo `representantes`): *Pedidos* (filtros, situação recebido → em análise → aprovado → em produção → faturado → enviado → entregue/cancelado, recado, previsão, NF, rastreio, ajuste de itens; ao aprovar pode lançar em Vendas, que separa estoque, programa produção e compras; cancelado cancela a venda; enviado/entregue dá baixa), *Representantes* (aprovar/recusar, comissão %, desconto %, prazo, mínimos, condições, senha temporária), *Comissões* (por representante, marcar pagas em lote e lançar no Financeiro), *Clientes* (quem está há mais tempo sem comprar), *Catálogo e preços* (mostrar/esconder, 3 preços, prazo, mínimo, SKU, produtos só para representantes, ajustes, materiais, trazer dados do site) e *Relatórios* (ranking, 12 meses, produtos, clientes, UF).
+- Preço: produto com o mesmo código de um produto do sistema usa os 3 preços do produto (Vendas → Preços do site); os outros usam o catálogo dos representantes.
+- Dados antigos: `representantes/exportar.php` no site (protegido pelo `SITE_API_TOKEN`) + botão *Trazer dados do site agora* (ou `POST /api/representantes/importar` com o token). Senhas continuam as mesmas. Pode rodar de novo sem duplicar.
+
 ## Colocar online (Vercel + Neon)
 No ar desde 17/11/2026: https://rga-sistema.vercel.app (Vercel, banco Neon `rga-banco`). Cada envio para a branch `main` publica sozinho.
 

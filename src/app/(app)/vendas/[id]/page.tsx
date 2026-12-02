@@ -71,7 +71,7 @@ export default async function Pedido({ params, searchParams }: { params: Promise
       <div className="topo">
         <div>
           <h1 style={{ margin: 0 }}>Pedido #{p.id} — {p.cliente}</h1>
-          <span className="suave">{p.numero ? `Nº ${p.numero} · ` : ""}{p.origem === "site" ? "veio do site · " : p.origem === "shopee" ? "veio da Shopee · " : ""}entrega {dataDia(p.dataEntrega)} · {brl(total)}</span>
+          <span className="suave">{p.numero ? `Nº ${p.numero} · ` : ""}{p.origem === "site" ? "veio do site · " : p.origem === "shopee" ? "veio da Shopee · " : p.origem === "representante" ? "veio de representante · " : ""}entrega {dataDia(p.dataEntrega)} · {brl(total)}</span>
         </div>
         {s && <span className={`selo ${s.cls}`}>{s.nome}</span>}
       </div>

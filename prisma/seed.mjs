@@ -11,7 +11,7 @@ import { carregarFotos } from "./fotos.mjs";
 const prisma = new PrismaClient();
 
 const TODOS = ["ver", "criar", "editar", "excluir", "aprovar", "exportar", "ver_salario"];
-const MODULOS = ["painel", "funcionarios", "producao", "custos", "usuarios", "vendas", "estoque", "compras", "financeiro", "produtos", "historico"];
+const MODULOS = ["painel", "funcionarios", "producao", "custos", "usuarios", "vendas", "estoque", "compras", "financeiro", "produtos", "historico", "representantes"];
 
 const perfis = {
   Diretor: Object.fromEntries(MODULOS.map((m) => [m, TODOS])),
@@ -21,6 +21,7 @@ const perfis = {
     producao: ["ver", "criar", "editar", "aprovar", "exportar"],
     custos: ["ver"],
     vendas: ["ver", "criar", "editar", "aprovar"],
+    representantes: ["ver", "criar", "editar", "aprovar"],
     estoque: ["ver", "criar", "editar"],
     compras: ["ver", "criar", "editar", "aprovar"],
     financeiro: ["ver", "criar", "editar"],
@@ -36,7 +37,7 @@ const perfis = {
   },
 };
 // módulos novos: entram nos perfis que já existem sem mexer no que foi personalizado
-const NOVOS = ["vendas", "estoque", "compras", "financeiro", "produtos", "historico"];
+const NOVOS = ["vendas", "estoque", "compras", "financeiro", "produtos", "historico", "representantes"];
 
 // [etapa, operação, qtd de peças, minutos, observação]
 const operacoes = [

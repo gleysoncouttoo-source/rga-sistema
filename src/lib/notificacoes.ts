@@ -19,6 +19,8 @@ export const TIPOS_AVISO = [
   { id: "estoque", nome: "Estoque final abaixo do mínimo (todo dia de manhã)", aba: "estoque", padrao: true },
   { id: "venda", nome: "Nova venda da Shopee ou do site", aba: "vendas", padrao: true },
   { id: "venda-status", nome: "Venda entregue, cancelada ou excluída", aba: "vendas", padrao: false },
+  { id: "rep-pedido", nome: "Novo pedido de representante", aba: "rep-pedidos", padrao: true },
+  { id: "rep-cadastro", nome: "Representante pedindo acesso", aba: "rep-lista", padrao: true },
   { id: "compra", nome: "Compra lançada pelo sistema (falta material)", aba: "compras", padrao: true },
   { id: "compra-status", nome: "Compra aprovada, recebida, cancelada ou remarcada", aba: "compras", padrao: true },
   { id: "cotacao", nome: "Fornecedor respondeu a cotação (preço para conferir)", aba: "sambot", padrao: true },

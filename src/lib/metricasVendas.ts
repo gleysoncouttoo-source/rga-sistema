@@ -14,7 +14,7 @@ export function semanaDe(k: string) { // domingo da semana
 export const mesDe = (k: string) => k.slice(0, 7);
 export const periodoDe = (tipo: string, k: string) => (tipo === "dia" ? k : tipo === "semana" ? semanaDe(k) : mesDe(k));
 
-export const CANAIS: Record<string, string> = { shopee: "Shopee", site: "Site", manual: "Direto (manual)" };
+export const CANAIS: Record<string, string> = { shopee: "Shopee", site: "Site", representante: "Representantes", manual: "Direto (manual)" };
 
 /** Itens vendidos (pedidos não cancelados) desde a data, com valor = quantidade × preço */
 export async function vendas(desde?: Date): Promise<Venda[]> {
