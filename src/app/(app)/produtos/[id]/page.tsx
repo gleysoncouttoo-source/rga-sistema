@@ -79,6 +79,7 @@ export default async function ProdutoPage({ params, searchParams }: { params: Pr
           <label>Nome<input name="nome" defaultValue={it.nome} required disabled={!edita} /></label>
           <label>SKU / código<input name="codigo" defaultValue={it.codigo ?? ""} disabled={!edita} /></label>
           {it.tipo === "produto" && <label>Preço de venda<input name="precoVenda" inputMode="decimal" defaultValue={it.precoVenda ?? ""} disabled={!edita} /></label>}
+          {it.tipo === "produto" && <p className="inteiro suave" style={{ margin: 0 }}>Preços do site (Área do representante): atacado à vista {brl(it.precoRepAvista)} · cartão {brl(it.precoRepCartao)} · parcelado {brl(it.precoRepParcelado)} — mudar em <Link href={`/vendas/precos-site?q=${encodeURIComponent(it.codigo ?? it.nome)}`}>Vendas → Preços do site</Link>.</p>}
           <label>Setor<input name="setor" defaultValue={it.setor ?? ""} disabled={!edita} /></label>
           <label>Dias para fabricar<input name="diasFabricacao" type="number" min={0} defaultValue={it.diasFabricacao} disabled={!edita} /></label>
           <label className="inteiro">Observação<input name="obs" defaultValue={it.observacao ?? ""} disabled={!edita} /></label>
