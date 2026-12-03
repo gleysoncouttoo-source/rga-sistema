@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Excluir from "@/components/Excluir";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import { senhaTemporaria } from "@/lib/rep";
@@ -7,15 +8,32 @@ import { exigir, auditar } from "@/lib/auth";
 import { pode } from "@/lib/permissoes";
 import { STATUS_CONTA, TIPOS, lerAjustes, periodo } from "@/lib/rep";
 import { brl, dataHora } from "@/lib/formato";
+import { avisarLiberado } from "@/lib/repSenha";
+import { baseUrl } from "@/lib/baseUrl";
 
 async function decidir(form: FormData) {
   "use server";
   const u = await exigir("representantes", "aprovar");
   const id = Number(form.get("id")); const status = String(form.get("status"));
   if (!["ativo", "recusado", "bloqueado"].includes(status)) return;
+  const antes = await db.representante.findUniqueOrThrow({ where: { id } });
   const r = await db.representante.update({ where: { id }, data: { status, ...(status === "ativo" ? { aprovadoEm: new Date() } : {}) } });
   await auditar(u.nome, status === "ativo" ? "aprovou representante" : status === "recusado" ? "recusou representante" : "bloqueou representante", r.nome);
-  redirect("/representantes/lista?msg=" + encodeURIComponent(`${r.nome}: ${STATUS_CONTA[status]}.`));
+  let extra = "";
+  if (status === "ativo" && antes.status === "pendente") extra = (await avisarLiberado(r, await baseUrl())) ? " Mandamos um e-mail avisando." : " (O e-mail de aviso não foi; avise pelo WhatsApp.)";
+  redirect("/representantes/lista?msg=" + encodeURIComponent(`${r.nome}: ${STATUS_CONTA[status]}.${extra}`));
+}
+
+async function excluir(form: FormData) {
+  "use server";
+  const u = await exigir("representantes", "excluir");
+  const id = Number(form.get("id"));
+  const r = await db.representante.findUnique({ where: { id }, include: { _count: { select: { pedidos: true } } } });
+  if (!r) redirect("/representantes/lista");
+  if (r._count.pedidos > 0) redirect("/representantes/lista?erro=" + encodeURIComponent(`${r.nome} tem ${r._count.pedidos} pedido(s). Para não perder o histórico e as comissões, abra o cadastro e mude a situação para Bloqueado.`));
+  await db.representante.delete({ where: { id } });
+  await auditar(u.nome, "excluiu representante", `${r.nome} (${r.email})`);
+  redirect("/representantes/lista?msg=" + encodeURIComponent(`${r.nome} foi excluído.`));
 }
 
 async function criar(form: FormData) {
@@ -49,6 +67,7 @@ export default async function ListaRepresentantes({ searchParams }: { searchPara
   const ordem = (s: string) => (s === "pendente" ? 0 : s === "ativo" ? 1 : 2);
   reps.sort((a, b) => ordem(a.status) - ordem(b.status) || (vm.get(b.id) ?? 0) - (vm.get(a.id) ?? 0) || a.nome.localeCompare(b.nome));
   const aprova = pode(u.permissoes, "representantes", "aprovar");
+  const apaga = pode(u.permissoes, "representantes", "excluir");
   return (
     <>
       <h1>Representantes</h1>
@@ -62,7 +81,7 @@ export default async function ListaRepresentantes({ searchParams }: { searchPara
       </form>
       <div className="card tabela">
         <table>
-          <thead><tr><th>Nome</th><th>Cidade</th><th>Situação</th><th className="n">Comissão</th><th className="n">Pedidos</th><th className="n">Vendido no mês</th><th>Último acesso</th>{aprova && <th />}</tr></thead>
+          <thead><tr><th>Nome</th><th>Cidade</th><th>Situação</th><th className="n">Comissão</th><th className="n">Pedidos</th><th className="n">Vendido no mês</th><th>Último acesso</th>{(aprova || apaga) && <th />}</tr></thead>
           <tbody>{reps.map((r) => (
             <tr key={r.id}>
               <td><Link href={`/representantes/lista/${r.id}`}><b>{r.nome}</b></Link><div className="suave">{TIPOS[r.tipo]}{r.empresa ? ` · ${r.empresa}` : ""}</div></td>
@@ -72,12 +91,15 @@ export default async function ListaRepresentantes({ searchParams }: { searchPara
               <td className="n">{r._count.pedidos}</td>
               <td className="n">{brl(vm.get(r.id) ?? 0)}</td>
               <td>{r.ultimoAcesso ? dataHora(r.ultimoAcesso) : "—"}</td>
-              {aprova && <td className="n">{r.status === "pendente" && (
+              {(aprova || apaga) && <td className="n">
                 <div className="acoes" style={{ justifyContent: "flex-end" }}>
-                  <form action={decidir}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="status" value="ativo" /><button className="btn peq">Aprovar</button></form>
-                  <form action={decidir}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="status" value="recusado" /><button className="btn sec peq perigo-txt">Recusar</button></form>
+                  {aprova && r.status === "pendente" && <>
+                    <form action={decidir}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="status" value="ativo" /><button className="btn peq">Aprovar</button></form>
+                    <form action={decidir}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="status" value="recusado" /><button className="btn sec peq perigo-txt">Recusar</button></form>
+                  </>}
+                  {apaga && <Excluir acao={excluir} campos={{ id: r.id }} pergunta={`Excluir ${r.nome}? O acesso dele à área do representante é apagado e não dá para desfazer.`} />}
                 </div>
-              )}</td>}
+              </td>}
             </tr>
           ))}</tbody>
         </table>

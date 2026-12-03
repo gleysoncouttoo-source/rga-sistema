@@ -18,6 +18,7 @@ export default function RepPedidoForm({ acao, produtos, clientes, minimoTotal }:
   const [cond, setCond] = useState("atacado_avista");
   const [cid, setCid] = useState(clientes.length ? "" : "novo");
   const [estado, enviar] = useActionState(acao, null);
+  const [semNet, setSemNet] = useState(false);
   useEffect(() => { setItens(lerCarrinho()); setCond(lerCond()); setPronto(true); }, []);
   const mudar = (l: ItemCarrinho[]) => { setItens(l); salvarCarrinho(l); };
   const linhas = itens.map((i, idx) => {
@@ -33,7 +34,8 @@ export default function RepPedidoForm({ acao, produtos, clientes, minimoTotal }:
   if (!pronto) return <div className="card suave">Carregando…</div>;
   if (!itens.length) return <div className="card"><p>O pedido está vazio.</p><a className="btn destaque" href="/rep">Escolher produtos no catálogo</a></div>;
   return (
-    <form action={enviar}>
+    <form action={enviar} onSubmit={(e) => { if (!navigator.onLine) { e.preventDefault(); setSemNet(true); } else setSemNet(false); }}>
+      {semNet && <div className="aviso erro">Sem internet agora. O pedido continua guardado aqui no aparelho: envie quando a conexão voltar.</div>}
       <input type="hidden" name="itens" value={JSON.stringify(validas.map((x) => x.i))} />
       <div className="card tabela">
         <table className="rep-itens">
