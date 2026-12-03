@@ -1,6 +1,8 @@
 // E-mails da Área do representante (redefinir senha, acesso liberado).
-// Usa o Resend se estiver configurado na Vercel; senão manda pelo e-mail da hospedagem do site (enviar-email.php na Hostinger).
+// Ordem: 1) caixa de e-mail da Hostinger por SMTP (SMTP_USER/SMTP_PASS na Vercel: sai assinado, chega no Gmail);
+// 2) Resend, se configurado; 3) e-mail da hospedagem do site (enviar-email.php, PHP mail(): o Gmail costuma recusar).
 import "server-only";
+import nodemailer from "nodemailer";
 
 const URL_SITE = "https://rgaindustria.com.br/representantes/enviar-email.php";
 
@@ -21,6 +23,18 @@ ${rodape ? `<p style="margin:16px 0 0;color:#6b7280;font-size:13px;line-height:1
 
 export async function enviarEmailRep(para: string, assunto: string, texto: string, html: string): Promise<boolean> {
   try {
+    if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+      try {
+        const t = nodemailer.createTransport({
+          host: process.env.SMTP_HOST || "smtp.hostinger.com", port: Number(process.env.SMTP_PORT || 465), secure: Number(process.env.SMTP_PORT || 465) === 465,
+          auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+        });
+        await t.sendMail({ from: { name: "R.G.A Indústria", address: process.env.SMTP_USER }, to: para, subject: assunto, text: texto, html });
+        return true;
+      } catch (e) {
+        console.error("SMTP falhou", (e as Error).message);
+      }
+    }
     if (process.env.RESEND_API_KEY && process.env.EMAIL_REMETENTE) {
       const r = await fetch("https://api.resend.com/emails", {
         method: "POST",
