@@ -55,6 +55,8 @@ Tudo o que ficava na Área do representante do site (rgaindustria.com.br/represe
 - Preço: produto com o mesmo código de um produto do sistema usa os 3 preços do produto (Vendas → Preços do site); os outros usam o catálogo dos representantes.
 - Dados antigos: `representantes/exportar.php` no site (protegido pelo `SITE_API_TOKEN`) + botão *Trazer dados do site agora* (ou `POST /api/representantes/importar` com o token). Senhas continuam as mesmas. Pode rodar de novo sem duplicar.
 
+E-mails da área do representante (esqueci a senha, acesso liberado): configure na Vercel `SMTP_USER` (ex.: site@rgaindustria.com.br) e `SMTP_PASS` (senha dessa caixa na Hostinger). Sem isso, sai pelo PHP mail() do site, que o Gmail costuma recusar.
+
 ## Colocar online (Vercel + Neon)
 No ar desde 17/11/2026: https://rga-sistema.vercel.app (Vercel, banco Neon `rga-banco`). Cada envio para a branch `main` publica sozinho.
 
