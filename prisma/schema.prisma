@@ -191,50 +191,50 @@ model Auditoria {
 // Tudo o que a fábrica guarda: produto pronto, peça (fabricada ou comprada) e matéria-prima.
 // Item com estrutura (componentes) é fabricado/montado; item sem estrutura é comprado.
 model Item {
-  id             Int                @id @default(autoincrement())
-  codigo         String?            @unique
-  nome           String
-  tipo           String // produto, conjunto, peca, materia_prima, insumo
-  origem         String             @default("comprado") // fabricado (produz/monta aqui) ou comprado
-  setor          String? // setor que produz (Estamparia, Injeção...) — itens fabricados
-  precoVenda     Float? // valor de venda (produto)
+  id                Int                @id @default(autoincrement())
+  codigo            String?            @unique
+  nome              String
+  tipo              String // produto, conjunto, peca, materia_prima, insumo
+  origem            String             @default("comprado") // fabricado (produz/monta aqui) ou comprado
+  setor             String? // setor que produz (Estamparia, Injeção...) — itens fabricados
+  precoVenda        Float? // valor de venda (produto)
   // preços da Área do representante no site (rgaindustria.com.br); o site lê daqui pela /api/precos
   precoRepAvista    Float? // atacado à vista
   precoRepCartao    Float? // cartão
   precoRepParcelado Float? // parcelado atacado
-  unidade        String             @default("un") // un, kg, m, L
-  estoque        Float              @default(0) // saldo físico
-  estoqueMinimo  Float              @default(0)
-  diasFabricacao Int                @default(2) // dias para produzir/montar (itens com estrutura)
+  unidade           String             @default("un") // un, kg, m, L
+  estoque           Float              @default(0) // saldo físico
+  estoqueMinimo     Float              @default(0)
+  diasFabricacao    Int                @default(2) // dias para produzir/montar (itens com estrutura)
   // compra
-  fornecedorId   Int?
-  fornecedor     Fornecedor?        @relation(fields: [fornecedorId], references: [id])
-  precoCompra    Float? // preço atual do fornecedor (R$ por unidade)
-  loteMinimo     Float? // quantidade mínima de compra
-  ativo          Boolean            @default(true)
-  observacao     String?
-  componentes    Componente[]       @relation("pai")
-  usadoEm        Componente[]       @relation("filho")
-  reservas       Reserva[]
-  movimentos     MovimentoEstoque[]
-  vendas         PedidoVendaItem[]
-  compras        PedidoCompraItem[]
-  necessidades   Necessidade[]
-  precos         PrecoHistorico[]
-  anuncios       AnuncioCanal[]
-  operacoes      ItemOperacao[]
+  fornecedorId      Int?
+  fornecedor        Fornecedor?        @relation(fields: [fornecedorId], references: [id])
+  precoCompra       Float? // preço atual do fornecedor (R$ por unidade)
+  loteMinimo        Float? // quantidade mínima de compra
+  ativo             Boolean            @default(true)
+  observacao        String?
+  componentes       Componente[]       @relation("pai")
+  usadoEm           Componente[]       @relation("filho")
+  reservas          Reserva[]
+  movimentos        MovimentoEstoque[]
+  vendas            PedidoVendaItem[]
+  compras           PedidoCompraItem[]
+  necessidades      Necessidade[]
+  precos            PrecoHistorico[]
+  anuncios          AnuncioCanal[]
+  operacoes         ItemOperacao[]
   // v1.0
-  foto           String? // miniatura (imagem em data URL, ~320 px)
-  material       String? // matéria-prima: aço, zamac, latão...
-  pesoUnitKg     Float? // matéria-prima contada em unidades (chapa, barra): peso de 1 unidade em kg
-  dimensoes      String? // espessura / medidas da chapa
-  passos         Passo[]
-  lotes          Lote[]
-  apontamentos   Apontamento[]
-  processos      ProcessoProducao[]
-  ofertas        FornecedorItem[]
-  cotacoesPreco  CotacaoPreco[]
-  criadoEm       DateTime           @default(now())
+  foto              String? // miniatura (imagem em data URL, ~320 px)
+  material          String? // matéria-prima: aço, zamac, latão...
+  pesoUnitKg        Float? // matéria-prima contada em unidades (chapa, barra): peso de 1 unidade em kg
+  dimensoes         String? // espessura / medidas da chapa
+  passos            Passo[]
+  lotes             Lote[]
+  apontamentos      Apontamento[]
+  processos         ProcessoProducao[]
+  ofertas           FornecedorItem[]
+  cotacoesPreco     CotacaoPreco[]
+  criadoEm          DateTime           @default(now())
 }
 
 // Estrutura: quanto de cada componente vai em 1 unidade do item pai
@@ -953,37 +953,41 @@ model ReciboPagamento {
 // ───────── Representantes (antes na Área do representante do site rgaindustria.com.br) ─────────
 // Login próprio (não é Usuario do sistema): representante ou cliente que compra pela área.
 model Representante {
-  id           Int                 @id @default(autoincrement())
-  siteId       Int?                @unique // id na tabela usuarios do MySQL do site (dados trazidos)
-  nome         String
-  email        String              @unique
-  senhaHash    String
-  telefone     String              @default("")
-  documento    String              @default("") // CPF/CNPJ
-  empresa      String              @default("")
-  core         String              @default("") // registro no CORE
-  cidade       String              @default("")
-  uf           String              @default("")
-  regiao       String              @default("") // regiões que atende
-  tipo         String              @default("rep") // rep (representante) ou cliente (compra direto, mesmo preço)
-  status       String              @default("pendente") // pendente, ativo, bloqueado, recusado
-  trocarSenha  Boolean             @default(false)
-  comissaoPct  Float? // null = comissão padrão (Representantes → Ajustes)
-  descontoPct  Float? // desconto (+) ou acréscimo (−) em todos os preços
-  condModo     String              @default("geral") // geral, proprio, adicional
-  condTexto    String?
-  prazoEntrega String? // prazo próprio (vale mais que o do produto)
-  minimoItem   Int? // quantidade mínima por item própria
-  minimoTotal  Int? // pedido mínimo total (peças) próprio; null = padrão
-  observacao   String?
-  tentativas   Int                 @default(0)
-  bloqueadoAte DateTime?
-  aprovadoEm   DateTime?
-  ultimoAcesso DateTime?
-  criadoEm     DateTime            @default(now())
-  sessoes      RepSessao[]
-  pedidos      RepPedido[]
-  clientes     RepCliente[]
+  id              Int          @id @default(autoincrement())
+  siteId          Int?         @unique // id na tabela usuarios do MySQL do site (dados trazidos)
+  nome            String
+  email           String       @unique
+  senhaHash       String
+  telefone        String       @default("")
+  documento       String       @default("") // CPF/CNPJ
+  empresa         String       @default("")
+  core            String       @default("") // registro no CORE
+  cidade          String       @default("")
+  uf              String       @default("")
+  regiao          String       @default("") // regiões que atende
+  tipo            String       @default("rep") // rep (representante) ou cliente (compra direto, mesmo preço)
+  status          String       @default("pendente") // pendente, ativo, bloqueado, recusado
+  trocarSenha     Boolean      @default(false)
+  comissaoPct     Float? // null = comissão padrão (Representantes → Ajustes)
+  descontoPct     Float? // desconto (+) ou acréscimo (−) em todos os preços
+  condModo        String       @default("geral") // geral, proprio, adicional
+  condTexto       String?
+  prazoEntrega    String? // prazo próprio (vale mais que o do produto)
+  minimoItem      Int? // quantidade mínima por item própria
+  minimoTotal     Int? // pedido mínimo total (peças) próprio; null = padrão
+  observacao      String?
+  tentativas      Int          @default(0)
+  bloqueadoAte    DateTime?
+  aprovadoEm      DateTime?
+  resetToken      String?
+  resetCodigo     String?
+  resetExpira     DateTime?
+  resetTentativas Int          @default(0)
+  ultimoAcesso    DateTime?
+  criadoEm        DateTime     @default(now())
+  sessoes         RepSessao[]
+  pedidos         RepPedido[]
+  clientes        RepCliente[]
 }
 
 model RepSessao {
@@ -1086,23 +1090,23 @@ model RepProduto {
 
 // Preço, prazo, mínimo e SKU de cada código (ou "id|" de produto sem código). Produto do sistema com os 3 preços usa os do Item.
 model RepPreco {
-  chave     String   @id
-  avista    Float?
-  cartao    Float?
-  parcelado Float?
-  prazo     String?
-  minimo    Int?
-  sku       String?
-  oculto    Boolean  @default(false) // código escondido dos representantes
+  chave        String   @id
+  avista       Float?
+  cartao       Float?
+  parcelado    Float?
+  prazo        String?
+  minimo       Int?
+  sku          String?
+  oculto       Boolean  @default(false) // código escondido dos representantes
   atualizadoEm DateTime @default(now()) @updatedAt
 }
 
 model RepMaterial {
-  id        Int      @id @default(autoincrement())
-  titulo    String
-  url       String? // link (ex.: arquivo que continua no site)
-  arquivo   String? // data URL do arquivo enviado aqui
-  nome      String   @default("")
-  tamanho   Int      @default(0)
-  criadoEm  DateTime @default(now())
+  id       Int      @id @default(autoincrement())
+  titulo   String
+  url      String? // link (ex.: arquivo que continua no site)
+  arquivo  String? // data URL do arquivo enviado aqui
+  nome     String   @default("")
+  tamanho  Int      @default(0)
+  criadoEm DateTime @default(now())
 }
