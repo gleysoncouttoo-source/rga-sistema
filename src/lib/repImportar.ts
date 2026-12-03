@@ -51,7 +51,7 @@ export async function importarDoSite(d: Exportado, usuario: string): Promise<Res
     if (a.chave === "pedido_minimo_total" && /^\d+$/.test(v)) await salvarAjuste("repMinimoTotal", v);
   }
 
-  // ── representantes e clientes (contas de administração do site entram bloqueadas: quem administra agora é o login do sistema)
+  // ── representantes e clientes (contas de administração do site também entram liberadas, para o dono ver a área como o rep vê)
   const cond = new Map((d.rep_condicoes ?? []).map((c) => [Number(c.usuario_id), c]));
   const ent = new Map((d.rep_entrega ?? []).map((c) => [Number(c.usuario_id), c]));
   const minT = new Map((d.rep_minimo_total ?? []).map((c) => [Number(c.usuario_id), c]));
@@ -65,7 +65,7 @@ export async function importarDoSite(d: Exportado, usuario: string): Promise<Res
       nome: S(u.nome).slice(0, 120) || "Sem nome", email: S(u.email).toLowerCase(), senhaHash: S(u.senha_hash),
       telefone: S(u.telefone), documento: S(u.documento), empresa: S(u.empresa), core: S(u.core), cidade: S(u.cidade), uf: S(u.uf).toUpperCase(), regiao: S(u.regiao),
       tipo: papel === "cliente" ? "cliente" : "rep",
-      status: comprador ? (["pendente", "ativo", "bloqueado", "recusado"].includes(S(u.status)) ? S(u.status) : "pendente") : "bloqueado",
+      status: comprador ? (["pendente", "ativo", "bloqueado", "recusado"].includes(S(u.status)) ? S(u.status) : "pendente") : "ativo",
       trocarSenha: Number(u.trocar_senha) === 1,
       condModo: c ? (["geral", "proprio", "adicional"].includes(S(c.modo)) ? S(c.modo) : "geral") : "geral",
       condTexto: c ? S(c.texto) || null : null, descontoPct: c ? N(c.desconto) : null,
@@ -75,10 +75,13 @@ export async function importarDoSite(d: Exportado, usuario: string): Promise<Res
     if (!dados.email) continue;
     const ja = await db.representante.findFirst({ where: { OR: [{ siteId }, { email: dados.email }] } });
     if (ja) {
-      await db.representante.update({ where: { id: ja.id }, data: { ...dados, siteId } });
+      // o que já foi mexido no sistema (situação, senha, acesso) não é desfeito ao trazer de novo
+      const { status: _s, senhaHash: _h, trocarSenha: _t, aprovadoEm: _a, ultimoAcesso: _u, ...resto } = dados;
+      const eraAdminBloqueado = !comprador && ja.status === "bloqueado" && (ja.observacao ?? "").startsWith("Era ");
+      await db.representante.update({ where: { id: ja.id }, data: { ...resto, siteId, ...(eraAdminBloqueado ? { status: "ativo", observacao: `Era ${papel} na área do site (conta de administração).` } : {}) } });
       idPorSite.set(siteId, ja.id);
     } else {
-      const novo = await db.representante.create({ data: { ...dados, siteId, criadoEm: dt(u.criado_em) ?? new Date(), observacao: comprador ? null : `Era ${papel} na área do site (conta de administração). Hoje a administração é pelo login do sistema.` } });
+      const novo = await db.representante.create({ data: { ...dados, siteId, criadoEm: dt(u.criado_em) ?? new Date(), observacao: comprador ? null : `Era ${papel} na área do site (conta de administração).` } });
       idPorSite.set(siteId, novo.id);
       res.novos++;
     }
