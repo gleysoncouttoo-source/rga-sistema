@@ -1044,6 +1044,7 @@ model RepPedido {
   atualizadoEm     DateTime          @default(now()) @updatedAt
   itens            RepPedidoItem[]
   eventos          RepPedidoEvento[]
+  notas            RepPedidoNota[]
 
   @@index([representanteId])
   @@index([status])
@@ -1059,6 +1060,23 @@ model RepPedidoItem {
   variacao    String    @default("")
   quantidade  Int
   precoUnit   Float?
+}
+
+// Nota fiscal do pedido (PDF da DANFE e/ou XML), anexada pela R.G.A. Só o representante do pedido baixa (/rep/nota/[id]).
+model RepPedidoNota {
+  id       Int       @id @default(autoincrement())
+  pedidoId Int
+  pedido   RepPedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  tipo     String // pdf, xml
+  nome     String
+  tamanho  Int
+  dados    Bytes
+  numero   String    @default("")
+  chave    String    @default("") // chave de acesso (44 números)
+  por      String
+  criadoEm DateTime  @default(now())
+
+  @@index([pedidoId])
 }
 
 model RepPedidoEvento {

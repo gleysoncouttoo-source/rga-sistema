@@ -12,7 +12,7 @@ export default async function PedidosRep({ searchParams }: { searchParams: Promi
   const q = (sp.q ?? "").trim();
   const pedidos = await db.repPedido.findMany({
     where: { representanteId: r.id, ...(sp.status ? { status: sp.status } : {}), ...(q ? { OR: [{ clienteNome: { contains: q, mode: "insensitive" } }, ...(/^\d+$/.test(q) ? [{ numero: Number(q) }] : [])] } : {}) },
-    orderBy: { numero: "desc" }, take: 300,
+    orderBy: { numero: "desc" }, take: 300, include: { _count: { select: { notas: true } } },
   });
   const todos = await db.repPedido.groupBy({ by: ["status"], where: { representanteId: r.id }, _count: true });
   const cont = new Map(todos.map((t) => [t.status, t._count]));
@@ -31,7 +31,7 @@ export default async function PedidosRep({ searchParams }: { searchParams: Promi
               <span className="lp-num">#{p.numero}</span>
               <span className="lp-cli"><b>{p.clienteNome}</b><small className="suave">{dataHora(p.criadoEm)} · {p.pecas} peças</small></span>
               <span className="lp-val">{brl(p.total)}</span>
-              <span className={`selo ${classeStatus(p.status)}`}>{nomeStatus(p.status)}</span>
+              <span className="lp-selos">{p._count.notas > 0 && <span className="selo nf" title="Nota fiscal disponível">NF</span>}<span className={`selo ${classeStatus(p.status)}`}>{nomeStatus(p.status)}</span></span>
             </Link>
           ))}
         </div>

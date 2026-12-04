@@ -8,6 +8,9 @@ import { mudarStatus, lancarEmVendas } from "@/lib/repPedidos";
 import { brl, dataDia, dataHora } from "@/lib/formato";
 import { dia } from "@/lib/datas";
 import Imprimir from "@/components/Imprimir";
+import NotaFiscal from "@/components/rep/NotaFiscal";
+import { anexarNota, excluirNota, notasDoPedido } from "@/lib/repNotas";
+import { baseUrl } from "@/lib/baseUrl";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const num = (v: FormDataEntryValue | null) => { const s = String(v ?? "").trim().replace(/\./g, "").replace(",", "."); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; };
@@ -27,6 +30,25 @@ async function acaoStatus(form: FormData) {
   } });
   const avisos = await mudarStatus(id, status as "recebido", u.nome, { nota: String(form.get("nota") || "").trim() || undefined, resposta: String(form.get("resposta") ?? "").trim() || null, lancarVenda: form.get("lancarVenda") === "1" });
   volta(p.numero, ["Salvo.", ...avisos].join(" "));
+}
+
+async function acaoNota(form: FormData) {
+  "use server";
+  const u = await exigir("representantes", "editar");
+  const id = Number(form.get("id"));
+  const p = await db.repPedido.findUniqueOrThrow({ where: { id } });
+  const arquivos = form.getAll("arquivos").filter((f): f is File => typeof f === "object" && f !== null && "arrayBuffer" in f);
+  const r = await anexarNota(id, arquivos, { numero: String(form.get("nfNumero") || ""), chave: String(form.get("nfChave") || ""), avisar: form.get("avisar") === "1" }, u.nome, await baseUrl());
+  if ("erro" in r) volta(p.numero, `Nota não enviada: ${r.erro}`);
+  else volta(p.numero, ["Nota fiscal anexada.", r.mudouStatus ? "Pedido marcado como Faturado." : "", r.avisou ? "Representante avisado por e-mail." : ""].filter(Boolean).join(" "));
+}
+
+async function acaoNotaExcluir(form: FormData) {
+  "use server";
+  const u = await exigir("representantes", "editar");
+  const numero = await excluirNota(Number(form.get("notaId")), u.nome);
+  const p = await db.repPedido.findUniqueOrThrow({ where: { id: Number(form.get("id")) } });
+  volta(p.numero, numero ? "Arquivo da nota excluído." : "Arquivo não encontrado.");
 }
 
 async function acaoLancar(form: FormData) {
@@ -83,13 +105,15 @@ export default async function PedidoRepAdm({ params, searchParams }: { params: P
   if (!p) notFound();
   const venda = p.pedidoVendaId ? await db.pedidoVenda.findUnique({ where: { id: p.pedidoVendaId }, select: { id: true, status: true, situacao: true } }) : null;
   const r = p.representante;
+  const notas = await notasDoPedido(p.id);
+  const antesDeFaturar = ["recebido", "em_analise", "aprovado", "em_producao"].includes(p.status);
   return (
     <>
       <div className="topo">
         <h1 style={{ margin: 0 }}>Pedido #{p.numero} <span className={`selo ${classeStatus(p.status)}`}>{nomeStatus(p.status)}</span></h1>
         <div className="acoes sem-print"><Imprimir /><Link className="btn sec peq" href="/representantes">Voltar</Link></div>
       </div>
-      {sp.msg && <div className="aviso ok">{sp.msg}</div>}
+      {sp.msg && <div className={`aviso ${sp.msg.startsWith("Nota não enviada") ? "erro" : "ok"}`}>{sp.msg}</div>}
       <div className="grade">
         <div className="kpi"><div className="r">{TIPOS[r.tipo]}</div><div style={{ fontWeight: 700 }}><Link href={`/representantes/lista/${r.id}`}>{r.nome}</Link></div><div className="r">{r.telefone && <a href={`https://wa.me/55${r.telefone.replace(/\D/g, "").replace(/^55/, "")}`} target="_blank" rel="noreferrer">{r.telefone}</a>} · {r.cidade}/{r.uf}</div></div>
         <div className="kpi"><div className="r">Cliente</div><div style={{ fontWeight: 700 }}>{p.clienteNome}</div><div className="r">{[p.clienteDocumento, p.clienteCidade, p.clienteContato].filter(Boolean).join(" · ")}</div></div>
@@ -132,6 +156,25 @@ export default async function PedidoRepAdm({ params, searchParams }: { params: P
             {!p.pedidoVendaId && <label className="chk inteiro"><input type="checkbox" name="lancarVenda" value="1" defaultChecked /> Ao aprovar, lançar em Vendas (separa o estoque, programa a produção e as compras)</label>}
             <div className="acoes inteiro"><button className="btn destaque">Salvar</button></div>
           </form>
+        </div>
+      )}
+
+      {(edita || notas.length > 0) && (
+        <div className="card">
+          {notas.length > 0 ? <NotaFiscal notas={notas} excluir={edita ? acaoNotaExcluir : undefined} pedidoId={p.id} /> : <h2 style={{ marginTop: 0 }}>Nota fiscal</h2>}
+          {edita && (
+            <form action={acaoNota} className="campos sem-print" style={{ marginTop: notas.length ? 14 : 0 }}>
+              <input type="hidden" name="id" value={p.id} />
+              <label className="inteiro">{notas.length ? "Enviar mais um arquivo" : "PDF (DANFE) e/ou XML da nota"} <span className="suave">(pode escolher os dois juntos, até 4 MB cada)</span>
+                <input type="file" name="arquivos" accept=".pdf,.xml,application/pdf,text/xml,application/xml" multiple required />
+              </label>
+              <label>Número da nota <span className="suave">(opcional)</span><input name="nfNumero" inputMode="numeric" maxLength={12} autoComplete="off" /></label>
+              <label>Chave de acesso <span className="suave">(opcional, 44 números)</span><input name="nfChave" inputMode="numeric" maxLength={60} autoComplete="off" /></label>
+              <p className="suave inteiro" style={{ margin: 0 }}>Com o XML, o número e a chave entram sozinhos.{antesDeFaturar ? " Ao enviar, o pedido passa para Faturado." : ""} Só {r.nome} vê e baixa a nota na Área do representante.</p>
+              <label className="chk inteiro"><input type="checkbox" name="avisar" value="1" defaultChecked /> Avisar {r.tipo === "cliente" ? "o cliente" : "o representante"} por e-mail{r.email ? ` (${r.email})` : ""}</label>
+              <div className="acoes inteiro"><button className="btn destaque">Enviar nota</button></div>
+            </form>
+          )}
         </div>
       )}
 
