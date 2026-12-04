@@ -6,7 +6,7 @@ const CACHE = "rga-v1";
 const CACHE_REP = "rga-rep-v1";
 const OFFLINE = "/offline";
 const REP_TELAS = ["/rep", "/rep/pedido", "/rep/pedidos", "/rep/clientes", "/rep/comissoes", "/rep/conta"];
-const REP_FORA = ["/rep/entrar", "/rep/cadastro", "/rep/esqueci", "/rep/redefinir", "/rep/material", "/rep/manifest.webmanifest"];
+const REP_FORA = ["/rep/entrar", "/rep/cadastro", "/rep/esqueci", "/rep/redefinir", "/rep/material", "/rep/nota", "/rep/manifest.webmanifest"];
 const ehRep = (p) => (p === "/rep" || p.startsWith("/rep/")) && !REP_FORA.some((f) => p === f || p.startsWith(f + "/") || p.startsWith(f + "?"));
 
 async function guardarRep(req, res) {

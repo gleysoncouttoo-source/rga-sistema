@@ -4,6 +4,8 @@ import { exigirRep } from "@/lib/repAuth";
 import { STATUS_PEDIDO, STATUS_COMISSAO, classeStatus, nomeCondicao, nomeStatus } from "@/lib/rep";
 import { brl, dataDia, dataHora } from "@/lib/formato";
 import { RepetirPedido, LimparCarrinho } from "@/components/rep/AcoesCarrinho";
+import NotaFiscal from "@/components/rep/NotaFiscal";
+import { notasDoPedido } from "@/lib/repNotas";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +15,7 @@ export default async function PedidoRepDetalhe({ params, searchParams }: { param
   const sp = await searchParams;
   const p = await db.repPedido.findFirst({ where: { numero: Number(numero) || 0, representanteId: r.id }, include: { itens: true, eventos: { orderBy: { criadoEm: "asc" } } } });
   if (!p) notFound();
+  const notas = await notasDoPedido(p.id);
   const fluxo = STATUS_PEDIDO.filter(([k]) => k !== "cancelado");
   const pos = fluxo.findIndex(([k]) => k === p.status);
   return (
@@ -29,6 +32,7 @@ export default async function PedidoRepDetalhe({ params, searchParams }: { param
         <div className="kpi"><div className="r">Sua comissão ({p.comissaoPct.toLocaleString("pt-BR")}%)</div><div className="v">{brl(p.comissaoValor)}</div><div className="r">{STATUS_COMISSAO[p.comissaoStatus]}{p.comissaoPagaEm ? ` em ${dataDia(p.comissaoPagaEm)}` : ""}</div></div>
         {(p.previsaoEntrega || p.notaFiscal || p.rastreio) && <div className="kpi"><div className="r">Entrega</div>{p.previsaoEntrega && <div>Previsão: <b>{dataDia(p.previsaoEntrega)}</b></div>}{p.notaFiscal && <div>NF: {p.notaFiscal}</div>}{p.rastreio && <div>Rastreio: {p.rastreio}</div>}</div>}
       </div>
+      {notas.length > 0 && <div className="card"><NotaFiscal notas={notas} /></div>}
       <div className="card tabela">
         <table>
           <thead><tr><th>Produto</th><th className="n">Qtd.</th><th className="n">Preço</th><th className="n">Total</th></tr></thead>
