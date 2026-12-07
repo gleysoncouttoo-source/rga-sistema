@@ -953,41 +953,42 @@ model ReciboPagamento {
 // ───────── Representantes (antes na Área do representante do site rgaindustria.com.br) ─────────
 // Login próprio (não é Usuario do sistema): representante ou cliente que compra pela área.
 model Representante {
-  id              Int          @id @default(autoincrement())
-  siteId          Int?         @unique // id na tabela usuarios do MySQL do site (dados trazidos)
+  id              Int              @id @default(autoincrement())
+  siteId          Int?             @unique // id na tabela usuarios do MySQL do site (dados trazidos)
   nome            String
-  email           String       @unique
+  email           String           @unique
   senhaHash       String
-  telefone        String       @default("")
-  documento       String       @default("") // CPF/CNPJ
-  empresa         String       @default("")
-  core            String       @default("") // registro no CORE
-  cidade          String       @default("")
-  uf              String       @default("")
-  regiao          String       @default("") // regiões que atende
-  tipo            String       @default("rep") // rep (representante) ou cliente (compra direto, mesmo preço)
-  status          String       @default("pendente") // pendente, ativo, bloqueado, recusado
-  trocarSenha     Boolean      @default(false)
+  telefone        String           @default("")
+  documento       String           @default("") // CPF/CNPJ
+  empresa         String           @default("")
+  core            String           @default("") // registro no CORE
+  cidade          String           @default("")
+  uf              String           @default("")
+  regiao          String           @default("") // regiões que atende
+  tipo            String           @default("rep") // rep (representante) ou cliente (compra direto, mesmo preço)
+  status          String           @default("pendente") // pendente, ativo, bloqueado, recusado
+  trocarSenha     Boolean          @default(false)
   comissaoPct     Float? // null = comissão padrão (Representantes → Ajustes)
   descontoPct     Float? // desconto (+) ou acréscimo (−) em todos os preços
-  condModo        String       @default("geral") // geral, proprio, adicional
+  condModo        String           @default("geral") // geral, proprio, adicional
   condTexto       String?
   prazoEntrega    String? // prazo próprio (vale mais que o do produto)
   minimoItem      Int? // quantidade mínima por item própria
   minimoTotal     Int? // pedido mínimo total (peças) próprio; null = padrão
   observacao      String?
-  tentativas      Int          @default(0)
+  tentativas      Int              @default(0)
   bloqueadoAte    DateTime?
   aprovadoEm      DateTime?
   resetToken      String?
   resetCodigo     String?
   resetExpira     DateTime?
-  resetTentativas Int          @default(0)
+  resetTentativas Int              @default(0)
   ultimoAcesso    DateTime?
-  criadoEm        DateTime     @default(now())
+  criadoEm        DateTime         @default(now())
   sessoes         RepSessao[]
   pedidos         RepPedido[]
   clientes        RepCliente[]
+  comprovantes    RepComprovante[]
 }
 
 model RepSessao {
@@ -1127,4 +1128,22 @@ model RepMaterial {
   nome     String   @default("")
   tamanho  Int      @default(0)
   criadoEm DateTime @default(now())
+}
+
+// Comprovante de pagamento de comissão (foto ou PDF), anexado pela R.G.A. Só o representante dono baixa (/rep/comprovante/[id]).
+model RepComprovante {
+  id              Int           @id @default(autoincrement())
+  representanteId Int
+  representante   Representante @relation(fields: [representanteId], references: [id], onDelete: Cascade)
+  pagoEm          DateTime
+  valor           Float?
+  descricao       String        @default("") // ex.: "Comissão pedidos #12, #15"
+  nome            String
+  tipo            String // image/jpeg, application/pdf
+  tamanho         Int
+  dados           Bytes
+  por             String
+  criadoEm        DateTime      @default(now())
+
+  @@index([representanteId])
 }

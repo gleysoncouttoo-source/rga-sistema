@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { exigirRep } from "@/lib/repAuth";
 import { STATUS_COMISSAO, nomeStatus } from "@/lib/rep";
 import { brl, dataDia } from "@/lib/formato";
+import Comprovantes from "@/components/rep/Comprovantes";
+import { comprovantes } from "@/lib/repComprovantes";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +13,7 @@ const mesDe = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "America/Sa
 export default async function ComissoesRep() {
   const r = await exigirRep();
   const peds = await db.repPedido.findMany({ where: { representanteId: r.id, comissaoStatus: { not: "cancelada" } }, orderBy: { criadoEm: "desc" }, take: 500 });
+  const comps = await comprovantes({ representanteId: r.id }, 200);
   const soma = (st: string) => peds.filter((p) => p.comissaoStatus === st).reduce((s, p) => s + p.comissaoValor, 0);
   const meses = new Map<string, typeof peds>();
   for (const p of peds) { const k = mesDe(p.criadoEm); meses.set(k, [...(meses.get(k) ?? []), p]); }
@@ -22,6 +25,10 @@ export default async function ComissoesRep() {
         <div className="kpi"><div className="r">Prevista</div><div className="v">{brl(soma("prevista"))}</div><div className="r">pedidos ainda não faturados</div></div>
         <div className="kpi"><div className="r">A receber</div><div className="v">{brl(soma("a_pagar"))}</div><div className="r">pedidos faturados</div></div>
         <div className="kpi"><div className="r">Recebida</div><div className="v">{brl(soma("paga"))}</div><div className="r">já paga</div></div>
+      </div>
+      <div className="card" id="comprovantes">
+        <h2 style={{ marginTop: 0 }}>Comprovantes de pagamento</h2>
+        <Comprovantes lista={comps} />
       </div>
       {[...meses].map(([mes, ps]) => (
         <div key={mes} className="card tabela">
