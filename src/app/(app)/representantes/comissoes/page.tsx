@@ -7,6 +7,36 @@ import { PERIODOS, STATUS_COMISSAO, filtroData, nomeStatus, periodo } from "@/li
 import { brl, dataDia } from "@/lib/formato";
 import { dia } from "@/lib/datas";
 import MarcarTodos from "@/components/rep/MarcarTodos";
+import ComprovanteInput from "@/components/ComprovanteInput";
+import Comprovantes from "@/components/rep/Comprovantes";
+import { anexarComprovante, comprovantes, excluirComprovante, lerArquivo } from "@/lib/repComprovantes";
+import { baseUrl } from "@/lib/baseUrl";
+
+const num = (v: FormDataEntryValue | null) => { const t = String(v ?? "").trim().replace(/[^\d,.-]/g, ""); if (!t) return null; const n = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null; };
+const volta = (q: Record<string, string>) => redirect("/representantes/comissoes?" + new URLSearchParams(q).toString() + "#comprovantes");
+
+async function anexar(form: FormData) {
+  "use server";
+  const u = await exigir("representantes", "aprovar");
+  const repId = Number(form.get("rep"));
+  if (!repId) volta({ erro: "Escolha o representante do comprovante." });
+  const arq = lerArquivo(form);
+  if (!arq) volta({ erro: "Tire a foto ou escolha o PDF do comprovante.", rep: String(repId) });
+  if (arq && "erro" in arq) volta({ erro: arq.erro, rep: String(repId) });
+  const d = String(form.get("data") || "");
+  const r = await anexarComprovante({
+    representanteId: repId, pagoEm: /^\d{4}-\d{2}-\d{2}$/.test(d) ? dia(d) : dia(), valor: num(form.get("valor")), descricao: String(form.get("descricao") || "").trim(),
+    arquivo: arq as Exclude<typeof arq, null | { erro: string }>, avisar: form.get("avisar") === "1", usuario: u.nome, base: await baseUrl(),
+  });
+  volta({ msg: `Comprovante anexado para ${r.nome}.${r.avisou ? " Avisado por e-mail." : ""}`, rep: String(repId) });
+}
+
+async function excluirComp(form: FormData) {
+  "use server";
+  const u = await exigir("representantes", "aprovar");
+  const ok = await excluirComprovante(Number(form.get("id")), u.nome);
+  volta(ok ? { msg: "Comprovante excluído." } : { erro: "Comprovante não encontrado." });
+}
 
 async function pagar(form: FormData) {
   "use server";
@@ -16,6 +46,9 @@ async function pagar(form: FormData) {
   const d = String(form.get("data") || "");
   const quando = /^\d{4}-\d{2}-\d{2}$/.test(d) ? dia(d) : dia();
   const peds = await db.repPedido.findMany({ where: { id: { in: ids }, comissaoStatus: { in: ["prevista", "a_pagar"] } }, include: { representante: true } });
+  const arq = lerArquivo(form);
+  if (arq && "erro" in arq) redirect("/representantes/comissoes?erro=" + encodeURIComponent(arq.erro));
+  if (arq && new Set(peds.map((p) => p.representanteId)).size > 1) redirect("/representantes/comissoes?erro=" + encodeURIComponent("Com comprovante, marque pedidos de um representante só (cada um recebe o seu comprovante). Nada foi pago."));
   await db.repPedido.updateMany({ where: { id: { in: peds.map((p) => p.id) } }, data: { comissaoStatus: "paga", comissaoPagaEm: quando } });
   if (form.get("financeiro") === "1") {
     const porRep = new Map<number, typeof peds>();
@@ -29,7 +62,16 @@ async function pagar(form: FormData) {
     }
   }
   await auditar(u.nome, "pagou comissões de representantes", `${peds.length} pedido(s) · ${brl(peds.reduce((s, p) => s + p.comissaoValor, 0))}`);
-  redirect("/representantes/comissoes?msg=" + encodeURIComponent(`${peds.length} comissão(ões) marcada(s) como paga(s).`));
+  let extra = "";
+  if (arq && peds.length) {
+    const c = await anexarComprovante({
+      representanteId: peds[0].representanteId, pagoEm: quando, valor: Math.round(peds.reduce((s, p) => s + p.comissaoValor, 0) * 100) / 100,
+      descricao: `Comissão dos pedidos ${peds.map((p) => `#${p.numero}`).join(", ")}`, arquivo: arq as Exclude<typeof arq, null | { erro: string }>,
+      avisar: form.get("avisar") === "1", usuario: u.nome, base: await baseUrl(),
+    });
+    extra = ` Comprovante anexado para ${c.nome}${c.avisou ? " e avisado por e-mail" : ""}.`;
+  }
+  redirect("/representantes/comissoes?msg=" + encodeURIComponent(`${peds.length} comissão(ões) marcada(s) como paga(s).${extra}`));
 }
 
 export default async function Comissoes({ searchParams }: { searchParams: Promise<{ st?: string; rep?: string; per?: string; msg?: string; erro?: string }> }) {
@@ -42,6 +84,10 @@ export default async function Comissoes({ searchParams }: { searchParams: Promis
     db.repPedido.findMany({ where, include: { representante: { select: { nome: true } } }, orderBy: [{ representanteId: "asc" }, { numero: "asc" }], take: 1000 }),
     db.representante.findMany({ where: { pedidos: { some: {} } }, select: { id: true, nome: true }, orderBy: { nome: "asc" } }),
     db.repPedido.groupBy({ by: ["representanteId", "comissaoStatus"], where: filtroData(per), _sum: { comissaoValor: true, total: true } }),
+  ]);
+  const [comps, todosReps] = await Promise.all([
+    comprovantes(sp.rep ? { representanteId: Number(sp.rep) } : {}, 100),
+    db.representante.findMany({ where: { status: { in: ["ativo", "bloqueado"] } }, select: { id: true, nome: true }, orderBy: { nome: "asc" } }),
   ]);
   const nomes = new Map(reps.map((r) => [r.id, r.nome]));
   const porRep = [...new Set(resumo.map((x) => x.representanteId))].map((id) => {
@@ -98,10 +144,30 @@ export default async function Comissoes({ searchParams }: { searchParams: Promis
           <div className="card linha-form">
             <label>Pago em<input type="date" name="data" defaultValue={new Date().toISOString().slice(0, 10)} /></label>
             <label className="chk"><input type="checkbox" name="financeiro" value="1" defaultChecked /> Lançar no Financeiro como pago (uma conta por representante)</label>
+            <span className="linha-form" style={{ gap: 8, alignItems: "center" }}><span className="suave">Comprovante (opcional, pedidos de um representante só):</span><ComprovanteInput opcional /></span>
+            <label className="chk"><input type="checkbox" name="avisar" value="1" defaultChecked /> Avisar o representante por e-mail</label>
             <button className="btn">Marcar marcadas como pagas</button>
           </div>
         )}
       </form>
+
+      <h2 id="comprovantes">Comprovantes de pagamento</h2>
+      <p className="suave">O representante vê e baixa os comprovantes dele na Área do representante, em <b>Comissões</b>. Ninguém mais vê.</p>
+      {aprova && (
+        <form action={anexar} className="card campos">
+          <label>Representante<select name="rep" required defaultValue={sp.rep ?? ""}><option value="" disabled>Escolha…</option>{todosReps.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}</select></label>
+          <label>Pago em<input type="date" name="data" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
+          <label>Valor pago (R$) <span className="suave">(opcional)</span><input name="valor" inputMode="decimal" placeholder="0,00" /></label>
+          <label>Referente a <span className="suave">(opcional)</span><input name="descricao" maxLength={250} placeholder="Ex.: comissão de novembro" /></label>
+          <div className="inteiro linha-form" style={{ gap: 8, alignItems: "center" }}><ComprovanteInput /></div>
+          <label className="chk inteiro"><input type="checkbox" name="avisar" value="1" defaultChecked /> Avisar o representante por e-mail</label>
+          <div className="acoes inteiro"><button className="btn destaque">Anexar comprovante</button></div>
+        </form>
+      )}
+      <div className="card">
+        {sp.rep && <p className="suave" style={{ marginTop: 0 }}>Mostrando de {nomes.get(Number(sp.rep)) ?? todosReps.find((r) => r.id === Number(sp.rep))?.nome ?? "um representante"}. <Link href="/representantes/comissoes#comprovantes">Ver de todos</Link></p>}
+        <Comprovantes lista={comps} mostrarRep excluir={aprova ? excluirComp : undefined} />
+      </div>
     </>
   );
 }
