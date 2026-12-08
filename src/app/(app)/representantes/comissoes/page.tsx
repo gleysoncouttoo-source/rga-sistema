@@ -126,13 +126,13 @@ export default async function Comissoes({ searchParams }: { searchParams: Promis
       <form action={pagar}>
         <div className="card tabela">
           <table>
-            <thead><tr>{aprova && <th><MarcarTodos nome="ids" /></th>}<th>Pedido</th><th>Representante</th><th>Cliente</th><th className="n">Total</th><th className="n">%</th><th className="n">Comissão</th><th>Situação</th></tr></thead>
+            <thead><tr>{aprova && <th><MarcarTodos nome="ids" /></th>}<th>Pedido</th><th>Representante</th><th>Cliente</th><th className="n">Total / nota</th><th className="n">%</th><th className="n">Comissão</th><th>Situação</th></tr></thead>
             <tbody>{peds.map((p) => (
               <tr key={p.id}>
                 {aprova && <td>{(p.comissaoStatus === "prevista" || p.comissaoStatus === "a_pagar") && <input type="checkbox" name="ids" value={p.id} aria-label={`Pedido ${p.numero}`} />}</td>}
                 <td><Link href={`/representantes/pedidos/${p.numero}`}>#{p.numero}</Link><div className="suave">{dataDia(p.criadoEm)} · {nomeStatus(p.status)}</div></td>
                 <td>{p.representante.nome}</td><td>{p.clienteNome}</td>
-                <td className="n">{brl(p.total)}</td><td className="n">{p.comissaoPct.toLocaleString("pt-BR")}%</td><td className="n"><b>{brl(p.comissaoValor)}</b></td>
+                <td className="n">{brl(p.valorFaturado ?? p.total)}{p.notaFiscal && <div className="suave">NF {p.notaFiscal}</div>}</td><td className="n">{p.comissaoPct.toLocaleString("pt-BR")}%</td><td className="n"><b>{brl(p.comissaoValor)}</b></td>
                 <td><span className={`selo ${p.comissaoStatus === "paga" ? "ok" : p.comissaoStatus === "a_pagar" ? "alerta" : ""}`}>{STATUS_COMISSAO[p.comissaoStatus]}</span>{p.comissaoPagaEm && <div className="suave">{dataDia(p.comissaoPagaEm)}</div>}</td>
               </tr>
             ))}</tbody>

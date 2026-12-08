@@ -34,11 +34,11 @@ export default async function ComissoesRep() {
         <div key={mes} className="card tabela">
           <h2 style={{ marginTop: 0, textTransform: "capitalize" }}>{mes} · {brl(ps.reduce((s, p) => s + p.comissaoValor, 0))}</h2>
           <table>
-            <thead><tr><th>Pedido</th><th>Cliente</th><th className="n">Vendido</th><th className="n">%</th><th className="n">Comissão</th><th>Situação</th></tr></thead>
+            <thead><tr><th>Pedido</th><th>Cliente</th><th className="n">Vendido / faturado</th><th className="n">%</th><th className="n">Comissão</th><th>Situação</th></tr></thead>
             <tbody>{ps.map((p) => (
               <tr key={p.id}>
                 <td><Link href={`/rep/pedidos/${p.numero}`}>#{p.numero}</Link><div className="suave">{nomeStatus(p.status)}</div></td>
-                <td>{p.clienteNome}</td><td className="n">{brl(p.total)}</td><td className="n">{p.comissaoPct.toLocaleString("pt-BR")}%</td><td className="n"><b>{brl(p.comissaoValor)}</b></td>
+                <td>{p.clienteNome}</td><td className="n">{brl(p.valorFaturado ?? p.total)}{p.notaFiscal && <div className="suave">NF {p.notaFiscal}</div>}</td><td className="n">{p.comissaoPct.toLocaleString("pt-BR")}%</td><td className="n"><b>{brl(p.comissaoValor)}</b></td>
                 <td><span className={`selo ${p.comissaoStatus === "paga" ? "ok" : p.comissaoStatus === "a_pagar" ? "alerta" : ""}`}>{STATUS_COMISSAO[p.comissaoStatus]}{p.comissaoPagaEm ? ` ${dataDia(p.comissaoPagaEm)}` : ""}</span></td>
               </tr>
             ))}</tbody>
