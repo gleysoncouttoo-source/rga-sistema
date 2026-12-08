@@ -964,7 +964,8 @@ model Representante {
   core            String           @default("") // registro no CORE
   cidade          String           @default("")
   uf              String           @default("")
-  regiao          String           @default("") // regiões que atende
+  regiao          String           @default("") // regiões que atende (texto livre, complemento)
+  areas           String           @default("[]") // área de atuação em JSON: [{uf, cidade}] — cidade vazia = estado todo (ver lib/repArea.ts)
   tipo            String           @default("rep") // rep (representante) ou cliente (compra direto, mesmo preço)
   status          String           @default("pendente") // pendente, ativo, bloqueado, recusado
   trocarSenha     Boolean          @default(false)

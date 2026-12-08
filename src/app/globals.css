@@ -494,3 +494,14 @@ details > summary.btn::-webkit-details-marker { display: none; }
 .erro-txt { color: var(--erro); font-size: .9rem; white-space: pre-line; }
 .token-ok { color: var(--ok); font-weight: 600; }
 div.campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+
+/* Área de atuação dos representantes */
+.area-atuacao { display: flex; flex-direction: column; gap: 8px; }
+.area-titulo { font-weight: 600; font-size: .9rem; }
+.area-titulo small { display: block; font-weight: 400; margin-top: 2px; }
+.area-linha { display: grid; grid-template-columns: minmax(150px, 220px) 1fr auto; gap: 8px; align-items: center; }
+.area-atuacao > .btn { align-self: flex-start; }
+.area-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.area-chip { font-size: .74rem; padding: 2px 8px; border-radius: 999px; background: var(--linha); color: var(--texto); white-space: nowrap; }
+.selo.area-aviso { background: var(--alerta-bg); color: var(--alerta); border: 1px solid currentColor; border-radius: 8px; white-space: normal; }
+@media (max-width: 560px) { .area-linha { grid-template-columns: 1fr auto; } .area-linha input { grid-column: 1 / -1; grid-row: 2; } }

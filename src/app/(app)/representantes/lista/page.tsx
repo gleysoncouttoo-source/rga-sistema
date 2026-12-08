@@ -10,6 +10,8 @@ import { STATUS_CONTA, TIPOS, lerAjustes, periodo } from "@/lib/rep";
 import { brl, dataHora } from "@/lib/formato";
 import { avisarLiberado } from "@/lib/repSenha";
 import { baseUrl } from "@/lib/baseUrl";
+import AreaAtuacao from "@/components/AreaAtuacao";
+import { UFS, conflitos, lerAreas, nomeArea, veAvisoArea } from "@/lib/repArea";
 
 async function decidir(form: FormData) {
   "use server";
@@ -44,17 +46,18 @@ async function criar(form: FormData) {
   if (nome.length < 3 || !email.includes("@")) redirect("/representantes/lista?erro=" + encodeURIComponent("Informe nome e e-mail."));
   if (await db.representante.findUnique({ where: { email } })) redirect("/representantes/lista?erro=" + encodeURIComponent("Já existe representante com este e-mail."));
   const tmp = senhaTemporaria();
-  const r = await db.representante.create({ data: { nome, email, telefone: String(form.get("telefone") || ""), cidade: String(form.get("cidade") || ""), uf: String(form.get("uf") || "").toUpperCase().slice(0, 2), tipo: form.get("tipo") === "cliente" ? "cliente" : "rep", status: "ativo", aprovadoEm: new Date(), trocarSenha: true, senhaHash: await bcrypt.hash(tmp, 10) } });
+  const r = await db.representante.create({ data: { nome, email, telefone: String(form.get("telefone") || ""), cidade: String(form.get("cidade") || ""), uf: String(form.get("uf") || "").toUpperCase().slice(0, 2), areas: JSON.stringify(lerAreas(String(form.get("areas") ?? ""))), tipo: form.get("tipo") === "cliente" ? "cliente" : "rep", status: "ativo", aprovadoEm: new Date(), trocarSenha: true, senhaHash: await bcrypt.hash(tmp, 10) } });
   await auditar(u.nome, "cadastrou representante", r.nome);
   redirect(`/representantes/lista/${r.id}?senha=${tmp}`);
 }
 
-export default async function ListaRepresentantes({ searchParams }: { searchParams: Promise<{ status?: string; tipo?: string; q?: string; msg?: string; erro?: string }> }) {
+export default async function ListaRepresentantes({ searchParams }: { searchParams: Promise<{ status?: string; tipo?: string; q?: string; uf?: string; msg?: string; erro?: string }> }) {
   const u = await exigir("representantes");
   const sp = await searchParams;
   const q = (sp.q ?? "").trim();
   const mes = periodo("mes");
-  const [reps, aj, vendasMes] = await Promise.all([
+  const ufFiltro = UFS.some(([s]) => s === sp.uf) ? sp.uf! : "";
+  const [todos, aj, vendasMes, paraArea] = await Promise.all([
     db.representante.findMany({
       where: { ...(sp.status ? { status: sp.status } : { status: { not: "recusado" } }), ...(sp.tipo ? { tipo: sp.tipo } : {}), ...(q ? { OR: [{ nome: { contains: q, mode: "insensitive" } }, { cidade: { contains: q, mode: "insensitive" } }, { empresa: { contains: q, mode: "insensitive" } }, { email: { contains: q, mode: "insensitive" } }] } : {}) },
       include: { _count: { select: { pedidos: true, clientes: true } } },
@@ -62,7 +65,13 @@ export default async function ListaRepresentantes({ searchParams }: { searchPara
     }),
     lerAjustes(),
     db.repPedido.groupBy({ by: ["representanteId"], where: { status: { not: "cancelado" }, criadoEm: { gte: mes.de! } }, _sum: { total: true } }),
+    db.representante.findMany({ where: { tipo: "rep", status: { in: ["ativo", "pendente"] } }, select: { id: true, nome: true, status: true, tipo: true, areas: true } }),
   ]);
+  const reps = ufFiltro ? todos.filter((r) => lerAreas(r.areas).some((a) => a.uf === ufFiltro)) : todos;
+  // aviso de área repetida: só gestores para cima
+  const veArea = veAvisoArea(u);
+  const mapaArea = veArea ? conflitos(paraArea) : new Map();
+  const pendentesNaArea = reps.filter((r) => r.status === "pendente" && mapaArea.has(r.id));
   const vm = new Map(vendasMes.map((v) => [v.representanteId, v._sum.total ?? 0]));
   const ordem = (s: string) => (s === "pendente" ? 0 : s === "ativo" ? 1 : 2);
   reps.sort((a, b) => ordem(a.status) - ordem(b.status) || (vm.get(b.id) ?? 0) - (vm.get(a.id) ?? 0) || a.nome.localeCompare(b.nome));
@@ -73,19 +82,25 @@ export default async function ListaRepresentantes({ searchParams }: { searchPara
       <h1>Representantes</h1>
       {sp.msg && <div className="aviso ok">{sp.msg}</div>}
       {sp.erro && <div className="aviso erro">{sp.erro}</div>}
+      {pendentesNaArea.length > 0 && <div className="aviso alerta">⚠ {pendentesNaArea.length === 1 ? "Um cadastro esperando aprovação atua" : `${pendentesNaArea.length} cadastros esperando aprovação atuam`} na mesma área de outro representante: {pendentesNaArea.map((r) => r.nome.split(" ")[0]).join(", ")}. Confira antes de aprovar.</div>}
       <form className="linha-form card" style={{ padding: 12 }}>
         <label>Situação<select name="status" defaultValue={sp.status ?? ""}><option value="">Ativos, pendentes e bloqueados</option>{Object.entries(STATUS_CONTA).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <label>Tipo<select name="tipo" defaultValue={sp.tipo ?? ""}><option value="">Todos</option>{Object.entries(TIPOS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+        <label>Atua no estado<select name="uf" defaultValue={ufFiltro}><option value="">Todos</option>{UFS.map(([s, n]) => <option key={s} value={s}>{s} · {n}</option>)}</select></label>
         <label>Buscar<input name="q" defaultValue={q} placeholder="Nome, cidade, empresa, e-mail" /></label>
         <button className="btn sec">Filtrar</button>
       </form>
       <div className="card tabela">
         <table>
-          <thead><tr><th>Nome</th><th>Cidade</th><th>Situação</th><th className="n">Comissão</th><th className="n">Pedidos</th><th className="n">Vendido no mês</th><th>Último acesso</th>{(aprova || apaga) && <th />}</tr></thead>
+          <thead><tr><th>Nome</th><th>Área de atuação</th><th>Situação</th><th className="n">Comissão</th><th className="n">Pedidos</th><th className="n">Vendido no mês</th><th>Último acesso</th>{(aprova || apaga) && <th />}</tr></thead>
           <tbody>{reps.map((r) => (
             <tr key={r.id}>
               <td><Link href={`/representantes/lista/${r.id}`}><b>{r.nome}</b></Link><div className="suave">{TIPOS[r.tipo]}{r.empresa ? ` · ${r.empresa}` : ""}</div></td>
-              <td>{r.cidade}{r.uf ? `/${r.uf}` : ""}</td>
+              <td>
+                {(() => { const ar = lerAreas(r.areas); return ar.length ? <div className="area-chips">{ar.slice(0, 4).map((a) => <span key={nomeArea(a)} className="area-chip">{nomeArea(a)}</span>)}{ar.length > 4 && <span className="area-chip">+{ar.length - 4}</span>}</div> : <span className="suave">{r.tipo === "rep" ? "não informada" : "—"}</span>; })()}
+                <div className="suave">mora em {r.cidade}{r.uf ? `/${r.uf}` : ""}</div>
+                {(mapaArea.get(r.id) ?? []).map((c: { id: number; nome: string; onde: string[] }) => <div key={c.id} style={{ marginTop: 4 }}><span className="selo area-aviso" title={`Os dois atuam em ${c.onde.join(", ")}`}>⚠ mesma área de <Link href={`/representantes/lista/${c.id}`}>{c.nome.split(" ")[0]}</Link>: {c.onde.slice(0, 2).join(", ")}{c.onde.length > 2 ? "…" : ""}</span></div>)}
+              </td>
               <td><span className={`selo ${r.status === "ativo" ? "ok" : r.status === "pendente" ? "alerta" : "erro"}`}>{STATUS_CONTA[r.status]}</span></td>
               <td className="n">{(r.comissaoPct ?? aj.comissaoPadrao).toLocaleString("pt-BR")}%{r.comissaoPct == null && <div className="suave">padrão</div>}</td>
               <td className="n">{r._count.pedidos}</td>
@@ -114,6 +129,7 @@ export default async function ListaRepresentantes({ searchParams }: { searchPara
             <label>WhatsApp<input name="telefone" /></label>
             <label>Cidade<input name="cidade" /></label>
             <label>UF<input name="uf" maxLength={2} /></label>
+            <AreaAtuacao />
             <label>Tipo<select name="tipo"><option value="rep">Representante</option><option value="cliente">Cliente (compra direto)</option></select></label>
             <div className="acoes inteiro"><button className="btn">Cadastrar e gerar senha</button></div>
           </form>

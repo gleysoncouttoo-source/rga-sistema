@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { exigirRep, sairRep, comoRep, hashCompativel } from "@/lib/repAuth";
 import { lerAjustes, textoCondicoes, TIPOS } from "@/lib/rep";
+import { lerAreas, textoAreas } from "@/lib/repArea";
 
 async function trocarSenha(form: FormData) {
   "use server";
@@ -35,6 +36,7 @@ export default async function ContaRep({ searchParams }: { searchParams: Promise
       <div className="card">
         <h2 style={{ marginTop: 0 }}>{r.nome}</h2>
         <p className="suave">{TIPOS[r.tipo]} · {r.email} · {r.telefone}<br />{[r.empresa, `${r.cidade}/${r.uf}`, r.documento].filter(Boolean).join(" · ")}</p>
+        {r.tipo === "rep" && <p>Área de atuação: <b>{textoAreas(lerAreas(r.areas)) || "não informada"}</b></p>}
         {(r.prazoEntrega || r.minimoTotal != null) && <p>{r.prazoEntrega && <>Prazo de entrega: <b>{r.prazoEntrega}</b>. </>}Pedido mínimo: <b>{r.minimoTotal ?? aj.minimoTotal} peças</b>.</p>}
         <p className="suave">Para mudar seus dados, fale com a R.G.A: <a href={`https://wa.me/${aj.whatsapp}`} target="_blank" rel="noreferrer">WhatsApp</a></p>
       </div>
