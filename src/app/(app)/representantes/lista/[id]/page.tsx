@@ -6,6 +6,8 @@ import { exigir, auditar } from "@/lib/auth";
 import { pode } from "@/lib/permissoes";
 import { STATUS_CONTA, STATUS_COMISSAO, TIPOS, classeStatus, lerAjustes, nomeStatus, senhaTemporaria } from "@/lib/rep";
 import { brl, dataDia, dataHora } from "@/lib/formato";
+import AreaAtuacao from "@/components/AreaAtuacao";
+import { cruzamento, lerAreas, veAvisoArea } from "@/lib/repArea";
 
 const txt = (f: FormData, k: string, max = 200) => String(f.get(k) ?? "").trim().slice(0, max);
 const numOuNull = (f: FormData, k: string) => { const s = txt(f, k).replace(",", "."); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; };
@@ -22,7 +24,7 @@ async function salvar(form: FormData) {
   const antes = await db.representante.findUniqueOrThrow({ where: { id } });
   await db.representante.update({ where: { id }, data: {
     nome: txt(form, "nome", 120), email, telefone: txt(form, "telefone", 40), documento: txt(form, "documento", 30), empresa: txt(form, "empresa", 120), core: txt(form, "core", 40),
-    cidade: txt(form, "cidade", 80), uf: txt(form, "uf", 2).toUpperCase(), regiao: txt(form, "regiao"), tipo: txt(form, "tipo") === "cliente" ? "cliente" : "rep",
+    cidade: txt(form, "cidade", 80), uf: txt(form, "uf", 2).toUpperCase(), regiao: txt(form, "regiao"), areas: JSON.stringify(lerAreas(String(form.get("areas") ?? ""))), tipo: txt(form, "tipo") === "cliente" ? "cliente" : "rep",
     ...(STATUS_CONTA[status] && pode(u.permissoes, "representantes", "aprovar") ? { status, ...(status === "ativo" && !antes.aprovadoEm ? { aprovadoEm: new Date() } : {}) } : {}),
     comissaoPct: numOuNull(form, "comissaoPct"), descontoPct: numOuNull(form, "descontoPct") || null,
     condModo: ["geral", "proprio", "adicional"].includes(txt(form, "condModo")) ? txt(form, "condModo") : "geral", condTexto: txt(form, "condTexto", 20000) || null,
@@ -54,6 +56,12 @@ export default async function Representante({ params, searchParams }: { params: 
     lerAjustes(),
   ]);
   if (!r) notFound();
+  // aviso de área repetida: só gestores para cima
+  const areas = lerAreas(r.areas);
+  const mesmaArea = veAvisoArea(u) && r.tipo === "rep" && areas.length
+    ? (await db.representante.findMany({ where: { tipo: "rep", status: { in: ["ativo", "pendente"] }, id: { not: r.id } }, select: { id: true, nome: true, status: true, areas: true }, orderBy: { nome: "asc" } }))
+        .map((o) => ({ ...o, onde: cruzamento(areas, lerAreas(o.areas)) })).filter((o) => o.onde.length)
+    : [];
   const validos = r.pedidos.filter((p) => p.status !== "cancelado");
   const vendido = validos.reduce((s, p) => s + p.total, 0);
   const com = (st: string) => r.pedidos.filter((p) => p.comissaoStatus === st).reduce((s, p) => s + p.comissaoValor, 0);
@@ -66,6 +74,8 @@ export default async function Representante({ params, searchParams }: { params: 
         <div className="acoes">{zap && <a className="btn sec peq" href={`https://wa.me/${zap.startsWith("55") ? zap : "55" + zap}`} target="_blank" rel="noreferrer">WhatsApp</a>}<Link className="btn sec peq" href="/representantes/lista">Voltar</Link></div>
       </div>
       {sp.ok && <div className="aviso ok">Salvo.</div>}
+      {mesmaArea.length > 0 && <div className="aviso alerta">⚠ <b>Outro representante atua na mesma área.</b>{r.status !== "ativo" && r.status !== "pendente" && " (este cadastro não está ativo, mas a área bate)"}<ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{mesmaArea.map((c) => <li key={c.id}><Link href={`/representantes/lista/${c.id}`}><b>{c.nome}</b></Link>{c.status === "pendente" ? " (esperando aprovação)" : ""} — {c.onde.join(", ")}</li>)}</ul></div>}
+      {r.tipo === "rep" && areas.length === 0 && <div className="aviso alerta">Área de atuação não informada. Preencha em Cadastro e condições, lá embaixo, para o sistema avisar quando dois representantes atuam no mesmo lugar.</div>}
       {sp.erro && <div className="aviso erro">{sp.erro}</div>}
       {sp.senha && <div className="aviso alerta">Senha temporária: <b style={{ fontSize: "1.1rem", letterSpacing: ".05em" }}>{sp.senha}</b> — mande para {r.nome.split(" ")[0]} (login: {r.email}). No primeiro acesso ele cria a senha dele. Endereço: https://rga-sistema.vercel.app/rep</div>}
       <div className="grade">
@@ -104,7 +114,8 @@ export default async function Representante({ params, searchParams }: { params: 
         <label>CORE<input name="core" defaultValue={r.core} disabled={!edita} /></label>
         <label>Cidade<input name="cidade" defaultValue={r.cidade} disabled={!edita} /></label>
         <label>UF<input name="uf" defaultValue={r.uf} maxLength={2} disabled={!edita} /></label>
-        <label className="inteiro">Regiões que atende<input name="regiao" defaultValue={r.regiao} disabled={!edita} /></label>
+        <AreaAtuacao inicial={areas} desativado={!edita} />
+        <label className="inteiro">Observação sobre a área<input name="regiao" defaultValue={r.regiao} disabled={!edita} /></label>
         <label>Tipo<select name="tipo" defaultValue={r.tipo} disabled={!edita}>{Object.entries(TIPOS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <label>Situação<select name="status" defaultValue={r.status} disabled={!edita || !pode(u.permissoes, "representantes", "aprovar")}>{Object.entries(STATUS_CONTA).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <label>Comissão (%)<input name="comissaoPct" inputMode="decimal" defaultValue={r.comissaoPct?.toString().replace(".", ",") ?? ""} placeholder={`padrão ${aj.comissaoPadrao}%`} disabled={!edita} /></label>
