@@ -1007,6 +1007,17 @@ model RepCliente {
   documento       String        @default("")
   cidade          String        @default("")
   contato         String        @default("")
+  // dados para a nota fiscal (NF-e)
+  ie              String        @default("") // inscrição estadual
+  indicadorIe     Int? // 1 contribuinte (tem IE), 2 isento, 9 não contribuinte
+  email           String        @default("")
+  telefone        String        @default("")
+  cep             String        @default("")
+  logradouro      String        @default("")
+  numeroEnd       String        @default("")
+  complemento     String        @default("")
+  bairro          String        @default("")
+  uf              String        @default("")
   observacao      String?
   pedidos         RepPedido[]
   criadoEm        DateTime      @default(now())
@@ -1038,6 +1049,7 @@ model RepPedido {
   comissaoStatus   String            @default("prevista") // prevista, a_pagar, paga, cancelada
   comissaoPagaEm   DateTime?
   notaFiscal       String?
+  valorFaturado    Float? // soma das NF-e autorizadas (produção); a comissão é calculada sobre ele quando existe
   previsaoEntrega  DateTime?
   rastreio         String?
   pedidoVendaId    Int? // venda lançada no sistema (estoque → produção → compras)
@@ -1046,6 +1058,7 @@ model RepPedido {
   itens            RepPedidoItem[]
   eventos          RepPedidoEvento[]
   notas            RepPedidoNota[]
+  nfes             NotaFiscal[]
 
   @@index([representanteId])
   @@index([status])
@@ -1146,4 +1159,43 @@ model RepComprovante {
   criadoEm        DateTime      @default(now())
 
   @@index([representanteId])
+}
+
+// NF-e emitida pelo sistema (emissora Focus NFe). O PDF e o XML da nota de produção também ficam em RepPedidoNota.
+model NotaFiscal {
+  id            Int        @id @default(autoincrement())
+  ref           String     @unique // referência mandada para a emissora
+  pedidoId      Int?
+  pedido        RepPedido? @relation(fields: [pedidoId], references: [id], onDelete: SetNull)
+  ambiente      String // homologacao (teste, sem valor) ou producao
+  status        String     @default("processando") // processando, autorizado, erro, cancelado
+  numero        String     @default("")
+  serie         String     @default("")
+  chave         String     @default("")
+  destinatario  String     @default("")
+  documento     String     @default("")
+  valorProdutos Float      @default(0)
+  valorTotal    Float      @default(0)
+  mensagem      String? // resposta da SEFAZ / erros
+  requisicao    String // JSON enviado
+  caminhoDanfe  String?
+  caminhoXml    String?
+  justificativa String? // motivo do cancelamento
+  canceladaEm   DateTime?
+  por           String
+  criadoEm      DateTime   @default(now())
+  atualizadoEm  DateTime   @default(now()) @updatedAt
+
+  @@index([pedidoId])
+  @@index([status])
+}
+
+// Dados fiscais por código de produto (NCM etc.), lembrados a cada nota
+model FiscalProduto {
+  codigo       String   @id
+  ncm          String
+  cest         String   @default("")
+  origem       Int      @default(0)
+  unidade      String   @default("UN")
+  atualizadoEm DateTime @default(now()) @updatedAt
 }

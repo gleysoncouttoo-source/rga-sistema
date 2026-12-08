@@ -11,6 +11,8 @@ import Imprimir from "@/components/Imprimir";
 import NotaFiscal from "@/components/rep/NotaFiscal";
 import { anexarNota, excluirNota, notasDoPedido } from "@/lib/repNotas";
 import { baseUrl } from "@/lib/baseUrl";
+import BotaoEnviando from "@/components/BotaoEnviando";
+import { STATUS_NFE, baseDaComissao, cancelarNota, classeNfe, conferirNota, nomeAmbiente, recalcularComissao } from "@/lib/nfe";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const num = (v: FormDataEntryValue | null) => { const s = String(v ?? "").trim().replace(/\./g, "").replace(",", "."); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; };
@@ -51,6 +53,23 @@ async function acaoNotaExcluir(form: FormData) {
   volta(p.numero, numero ? "Arquivo da nota excluído." : "Arquivo não encontrado.");
 }
 
+async function acaoNfeConferir(form: FormData) {
+  "use server";
+  const u = await exigir("representantes", "editar");
+  const n = await conferirNota(Number(form.get("nfeId")), u.nome, await baseUrl());
+  const p = await db.repPedido.findUniqueOrThrow({ where: { id: Number(form.get("id")) } });
+  volta(p.numero, !n ? "Nota não encontrada." : n.status === "processando" ? "A SEFAZ ainda está processando. Confira de novo em alguns segundos." : n.status === "autorizado" ? `Nota nº ${n.numero} autorizada.` : `Nota não enviada: ${n.mensagem ?? "recusada"}`);
+}
+
+async function acaoNfeCancelar(form: FormData) {
+  "use server";
+  const u = await exigir("representantes", "aprovar");
+  const p = await db.repPedido.findUniqueOrThrow({ where: { id: Number(form.get("id")) } });
+  const r = await cancelarNota(Number(form.get("nfeId")), String(form.get("justificativa") || ""), u.nome);
+  const depois = await db.repPedido.findUniqueOrThrow({ where: { id: p.id } });
+  volta(p.numero, "erro" in r ? `Nota não enviada: cancelamento recusado: ${r.erro}` : `Nota cancelada na SEFAZ.${depois.comissaoStatus === "paga" ? " Atenção: a comissão deste pedido já estava paga e não foi mexida." : ""}`);
+}
+
 async function acaoLancar(form: FormData) {
   "use server";
   const u = await exigir("representantes", "editar");
@@ -73,7 +92,9 @@ async function acaoItens(form: FormData) {
   const its = await db.repPedidoItem.findMany({ where: { pedidoId: id } });
   const total = r2(its.reduce((s, i) => s + i.quantidade * (i.precoUnit ?? 0), 0));
   const cond = String(form.get("condicao") || p.condicao || "");
-  await db.repPedido.update({ where: { id }, data: { total, pecas: its.reduce((s, i) => s + i.quantidade, 0), comissaoValor: r2((total * p.comissaoPct) / 100), condicao: CONDICOES.some((c) => c[0] === cond) ? cond : p.condicao } });
+  await db.repPedido.update({ where: { id }, data: { total, pecas: its.reduce((s, i) => s + i.quantidade, 0), condicao: CONDICOES.some((c) => c[0] === cond) ? cond : p.condicao } });
+  await recalcularComissao(id);
+  await db.configuracao.deleteMany({ where: { chave: `nfeRascunho:${id}` } });
   await db.repPedidoEvento.create({ data: { pedidoId: id, status: p.status, por: u.nome, nota: `Itens ajustados pela R.G.A (total ${brl(p.total)} → ${brl(total)})` } });
   await auditar(u.nome, "ajustou itens de pedido de representante", `#${p.numero}`);
   volta(p.numero, "Itens ajustados." + (p.pedidoVendaId ? " Atenção: a venda já lançada em Vendas não muda sozinha." : ""));
@@ -87,7 +108,7 @@ async function acaoComissao(form: FormData) {
   const pct = num(form.get("pct"));
   const op = String(form.get("op") || "");
   const data: Record<string, unknown> = {};
-  if (pct != null && pct >= 0 && pct <= 100) { data.comissaoPct = pct; data.comissaoValor = r2((p.total * pct) / 100); }
+  if (pct != null && pct >= 0 && pct <= 100) { data.comissaoPct = pct; data.comissaoValor = r2((baseDaComissao(p) * pct) / 100); }
   if (op === "pagar") { data.comissaoStatus = "paga"; data.comissaoPagaEm = new Date(); }
   if (op === "desfazer") { data.comissaoStatus = comissaoPara(p.status, "prevista"); data.comissaoPagaEm = null; }
   await db.repPedido.update({ where: { id }, data });
@@ -106,6 +127,7 @@ export default async function PedidoRepAdm({ params, searchParams }: { params: P
   const venda = p.pedidoVendaId ? await db.pedidoVenda.findUnique({ where: { id: p.pedidoVendaId }, select: { id: true, status: true, situacao: true } }) : null;
   const r = p.representante;
   const notas = await notasDoPedido(p.id);
+  const nfes = await db.notaFiscal.findMany({ where: { pedidoId: p.id }, orderBy: { id: "desc" }, select: { id: true, ambiente: true, status: true, numero: true, serie: true, valorTotal: true, mensagem: true, criadoEm: true, por: true, justificativa: true } });
   const antesDeFaturar = ["recebido", "em_analise", "aprovado", "em_producao"].includes(p.status);
   return (
     <>
@@ -118,7 +140,7 @@ export default async function PedidoRepAdm({ params, searchParams }: { params: P
         <div className="kpi"><div className="r">{TIPOS[r.tipo]}</div><div style={{ fontWeight: 700 }}><Link href={`/representantes/lista/${r.id}`}>{r.nome}</Link></div><div className="r">{r.telefone && <a href={`https://wa.me/55${r.telefone.replace(/\D/g, "").replace(/^55/, "")}`} target="_blank" rel="noreferrer">{r.telefone}</a>} · {r.cidade}/{r.uf}</div></div>
         <div className="kpi"><div className="r">Cliente</div><div style={{ fontWeight: 700 }}>{p.clienteNome}</div><div className="r">{[p.clienteDocumento, p.clienteCidade, p.clienteContato].filter(Boolean).join(" · ")}</div></div>
         <div className="kpi"><div className="r">Total · {nomeCondicao(p.condicao) || "sem condição"}</div><div className="v">{brl(p.total)}</div><div className="r">{p.pecas} peças · feito em {dataHora(p.criadoEm)}{p.descontoPct ? ` · desconto ${p.descontoPct}%` : ""}</div></div>
-        <div className="kpi"><div className="r">Comissão {p.comissaoPct.toLocaleString("pt-BR")}%</div><div className="v">{brl(p.comissaoValor)}</div><div className="r">{STATUS_COMISSAO[p.comissaoStatus]}{p.comissaoPagaEm ? ` em ${dataDia(p.comissaoPagaEm)}` : ""}</div></div>
+        <div className="kpi"><div className="r">Comissão {p.comissaoPct.toLocaleString("pt-BR")}%</div><div className="v">{brl(p.comissaoValor)}</div><div className="r">{STATUS_COMISSAO[p.comissaoStatus]}{p.comissaoPagaEm ? ` em ${dataDia(p.comissaoPagaEm)}` : ""} · sobre {p.valorFaturado != null ? `a nota (${brl(p.valorFaturado)})` : "o pedido"}</div></div>
       </div>
 
       <div className="card tabela">
@@ -156,6 +178,44 @@ export default async function PedidoRepAdm({ params, searchParams }: { params: P
             {!p.pedidoVendaId && <label className="chk inteiro"><input type="checkbox" name="lancarVenda" value="1" defaultChecked /> Ao aprovar, lançar em Vendas (separa o estoque, programa a produção e as compras)</label>}
             <div className="acoes inteiro"><button className="btn destaque">Salvar</button></div>
           </form>
+        </div>
+      )}
+
+      {(aprova || nfes.length > 0) && (
+        <div className="card" id="nfe">
+          <div className="topo" style={{ marginBottom: 8 }}>
+            <h2 style={{ margin: 0 }}>NF-e emitida pelo sistema</h2>
+            {aprova && p.status !== "cancelado" && <Link className="btn destaque peq sem-print" href={`/representantes/pedidos/${p.numero}/nfe`}>{nfes.some((n) => n.ambiente === "producao" && n.status === "autorizado") ? "Emitir outra nota" : "Emitir NF-e"}</Link>}
+          </div>
+          {!nfes.length ? <p className="suave" style={{ margin: 0 }}>Nenhuma nota emitida por aqui ainda. Os dados do cliente e dos produtos já vêm preenchidos do pedido.</p> : (
+            <ul className="nfe-lista">{nfes.map((n) => (
+              <li key={n.id}>
+                <div>
+                  <span className={`selo ${classeNfe(n.status)}`}>{STATUS_NFE[n.status]}</span>{" "}
+                  <b>{n.numero ? `Nº ${n.numero}${n.serie ? ` série ${n.serie}` : ""}` : "Sem número"}</b> · {brl(n.valorTotal)}
+                  {n.ambiente !== "producao" && <span className="selo alerta" style={{ marginLeft: 6 }}>TESTE</span>}
+                  <div className="suave">{dataHora(n.criadoEm)} · {n.por} · {nomeAmbiente(n.ambiente)}</div>
+                  {n.mensagem && n.status !== "autorizado" && <div className={n.status === "erro" ? "erro-txt" : "suave"}>{n.mensagem}</div>}
+                  {n.justificativa && <div className="suave">Motivo do cancelamento: {n.justificativa}</div>}
+                </div>
+                <div className="acoes sem-print">
+                  {n.status === "autorizado" && <><a className="btn sec peq" href={`/representantes/notas/arquivo/${n.id}/pdf`} target="_blank" rel="noreferrer">DANFE</a><a className="btn sec peq" href={`/representantes/notas/arquivo/${n.id}/xml`} download>XML</a></>}
+                  {n.status === "processando" && edita && <form action={acaoNfeConferir}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="nfeId" value={n.id} /><BotaoEnviando className="btn peq" enviando="Conferindo…">Conferir</BotaoEnviando></form>}
+                  {n.status === "erro" && aprova && <Link className="btn sec peq" href={`/representantes/pedidos/${p.numero}/nfe`}>Corrigir e emitir de novo</Link>}
+                </div>
+                {n.status === "autorizado" && aprova && (
+                  <details className="editar sem-print" style={{ flexBasis: "100%" }}><summary>Cancelar esta nota</summary>
+                    <form action={acaoNfeCancelar} className="linha-form">
+                      <input type="hidden" name="id" value={p.id} /><input type="hidden" name="nfeId" value={n.id} />
+                      <label style={{ flex: "3 1 260px" }}>Motivo (15 letras ou mais)<input name="justificativa" minLength={15} maxLength={255} required placeholder="Ex.: pedido cancelado pelo cliente antes do envio" /></label>
+                      <BotaoEnviando className="btn perigo" enviando="Cancelando…">Cancelar na SEFAZ</BotaoEnviando>
+                    </form>
+                    <p className="suave">Na maioria dos estados dá para cancelar até 24 horas depois de autorizada.{n.ambiente === "producao" ? " O pedido volta para Aprovado, a nota sai da Área do representante e a comissão volta a ser sobre o pedido." : ""}</p>
+                  </details>
+                )}
+              </li>
+            ))}</ul>
+          )}
         </div>
       )}
 
