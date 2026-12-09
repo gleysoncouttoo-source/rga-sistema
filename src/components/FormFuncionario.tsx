@@ -2,6 +2,8 @@ import type { Funcionario } from "@prisma/client";
 import { salvarFuncionario } from "@/app/(app)/funcionarios/acoes";
 
 const d = (v: Date | null | undefined) => (v ? v.toISOString().slice(0, 10) : "");
+/** Número no jeito brasileiro (1909,6 → "1909,60") para o campo não ser lido errado ao salvar de novo. */
+const br = (v: number | null | undefined, casas = 2) => (v == null ? "" : v.toFixed(casas).replace(".", ","));
 
 export default function FormFuncionario({
   f, setores, verSalario,
@@ -30,8 +32,7 @@ export default function FormFuncionario({
       <label>Setor
         <select name="setor" defaultValue={f?.setor ?? ""}>
           <option value="">—</option>
-          {setores.map((s) => <option key={s}>{s}</option>)}
-          <option>Administrativo</option><option>Montagem</option><option>Expedição</option>
+          {[...new Set([...setores, "Montagem", "Ferramentaria", "Administrativo", "Expedição"])].map((s) => <option key={s}>{s}</option>)}
         </select>
       </label>
       <label>Tipo de contrato
@@ -44,9 +45,9 @@ export default function FormFuncionario({
       <label>Desligamento<input name="desligamento" type="date" defaultValue={d(f?.desligamento)} /></label>
       {verSalario && (
         <>
-          <label>Salário (R$/mês)<input name="salario" inputMode="decimal" defaultValue={f?.salario ?? ""} placeholder="Ex.: 2500" /></label>
-          <label>Encargos e provisões (% sobre o salário)<input name="encargosPct" inputMode="decimal" defaultValue={f?.encargosPct ?? ""} placeholder="Ex.: 68 (vazio = padrão de Custos)" /></label>
-          <label>Benefícios e outros (R$/mês)<input name="beneficios" inputMode="decimal" defaultValue={f?.beneficios ?? ""} placeholder="VT, VR, plano de saúde..." /></label>
+          <label>Salário (R$/mês)<input name="salario" inputMode="decimal" defaultValue={br(f?.salario)} placeholder="Ex.: 2500" /></label>
+          <label>Encargos e provisões (% sobre o salário)<input name="encargosPct" inputMode="decimal" defaultValue={f?.encargosPct == null ? "" : String(f.encargosPct).replace(".", ",")} placeholder="Ex.: 68 (vazio = padrão de Custos)" /></label>
+          <label>Benefícios e outros (R$/mês)<input name="beneficios" inputMode="decimal" defaultValue={br(f?.beneficios)} placeholder="VT, VR, plano de saúde..." /></label>
         </>
       )}
 

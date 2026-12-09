@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { auditar, exigir } from "@/lib/auth";
 import { pode } from "@/lib/permissoes";
+import { numeroBr } from "@/lib/fornecedores";
 
 const txt = (f: FormData, k: string) => {
   const v = String(f.get(k) ?? "").trim();
@@ -14,12 +15,8 @@ const dt = (f: FormData, k: string) => {
   const v = txt(f, k);
   return v ? new Date(v + "T12:00:00") : null;
 };
-const valor = (f: FormData, k: string) => {
-  const v = txt(f, k);
-  if (!v) return null;
-  const n = Number(v.replace(/\./g, "").replace(",", "."));
-  return Number.isFinite(n) ? n : null;
-};
+// "1.909,60", "1909,6" e "1909.6" viram 1909,60 (antes "1909.6" virava 19096)
+const valor = (f: FormData, k: string) => numeroBr(f.get(k));
 
 export async function salvarFuncionario(form: FormData) {
   const id = Number(form.get("id")) || null;

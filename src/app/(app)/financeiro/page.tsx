@@ -79,7 +79,11 @@ async function acaoConta(form: FormData) {
   const u = await exigir("financeiro", "editar");
   const id = Number(form.get("id")), a = String(form.get("a"));
   const c = await db.contaPagar.findUniqueOrThrow({ where: { id } });
-  if (a === "pagar") await db.contaPagar.update({ where: { id }, data: { status: "pago", pagoEm: new Date() } });
+  // data real do pagamento (pagou dia 4 e deu baixa hoje): vazio = hoje; não aceita data futura
+  const quando = String(form.get("pagoEm") || "");
+  const pagoEm = /^\d{4}-\d{2}-\d{2}$/.test(quando) && dia(quando) <= dia() ? dia(quando) : dia();
+  if (a === "pagar") await db.contaPagar.update({ where: { id }, data: { status: "pago", pagoEm } });
+  if (a === "dataPago" && c.status === "pago") await db.contaPagar.update({ where: { id }, data: { pagoEm } });
   if (a === "desfazer") await db.contaPagar.update({ where: { id }, data: { status: "aberto", pagoEm: null } });
   if (a === "excluir" && !c.pedidoCompraId) {
     // conta gerada todo mês fica marcada como cancelada para não voltar
@@ -128,6 +132,15 @@ async function acaoFixa(form: FormData) {
   await auditar(u.nome, "alterou conta fixa", `#${id}`);
   revalidatePath("/financeiro");
 }
+
+/** Botão "Pago" com o dia em que foi pago (vem hoje; mude se pagou antes e só está dando baixa agora). */
+const BotaoPago = ({ id, hoje }: { id: number; hoje: Date }) => (
+  <form action={acaoConta} className="pago-em">
+    <input type="hidden" name="id" value={id} /><input type="hidden" name="a" value="pagar" />
+    <input name="pagoEm" type="date" defaultValue={chave(hoje)} max={chave(hoje)} aria-label="Dia em que foi pago" title="Dia em que foi pago (mude se pagou antes)" />
+    <button className="btn peq">Pago</button>
+  </form>
+);
 
 export default async function Financeiro({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const u = await exigir("financeiro");
@@ -282,7 +295,7 @@ export default async function Financeiro({ searchParams }: { searchParams: Promi
             <tr key={c.id}>
               <td><a href={`/financeiro?dia=${chave(diaDoPagamento(c.vencimento))}#dia`}>{dataDia(c.vencimento)}</a></td><td><span className="selo">{c.categoria}</span></td><td>{c.descricao}{c.parcela && <span className="suave"> · {c.parcela}</span>}</td>
               <td className="n"><b>{brl(c.valor)}</b></td>
-              <td>{edita && <form action={acaoConta}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="a" value="pagar" /><button className="btn peq">Pago</button></form>}</td>
+              <td>{edita && <BotaoPago id={c.id} hoje={hoje} />}</td>
             </tr>
           ))}</tbody></table>
         </div>
@@ -371,11 +384,17 @@ export default async function Financeiro({ searchParams }: { searchParams: Promi
                   {c.status === "previsto" && <span className="selo alerta">compra não aprovada</span>}
                   {edita && c.status === "aberto" && (
                     <div className="acoes">
-                      <form action={acaoConta}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="a" value="pagar" /><button className="btn peq">Pago</button></form>
+                      <BotaoPago id={c.id} hoje={hoje} />
                       {!c.pedidoCompraId && <form action={acaoConta}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="a" value="excluir" /><button className="btn sec peq" title={c.recorrenteId || c.funcionarioId ? "Tira só deste mês" : "Excluir"}>Excluir</button></form>}
                     </div>
                   )}
-                  {edita && c.status === "pago" && <form action={acaoConta}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="a" value="desfazer" /><span className="selo ok">pago</span> <button className="btn sec peq">Desfazer</button></form>}
+                  {edita && c.status === "pago" && <form action={acaoConta}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="a" value="desfazer" /><span className="selo ok">pago{c.pagoEm ? ` ${dataDia(dia(c.pagoEm))}` : ""}</span> <button className="btn sec peq">Desfazer</button></form>}
+                  {edita && c.status === "pago" && (
+                    <details style={{ marginTop: 6 }}>
+                      <summary className="suave" style={{ cursor: "pointer", fontSize: ".82rem" }}>Mudar o dia em que foi pago</summary>
+                      <form action={acaoConta} className="pago-em" style={{ marginTop: 6 }}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="a" value="dataPago" /><input name="pagoEm" type="date" defaultValue={chave(dia(c.pagoEm ?? new Date()))} max={chave(hoje)} aria-label="Dia em que foi pago" required /><button className="btn sec peq">Salvar</button></form>
+                    </details>
+                  )}
                   {c.status === "pago" && <div style={{ marginTop: 6 }}><a href={`/financeiro/historico?id=${c.id}#p${c.id}`} style={{ fontSize: ".82rem" }}>{c.comprovantes.length ? "ver comprovante" : "anexar comprovante"}</a></div>}
                 </td>
               </tr>
