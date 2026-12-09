@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { auditar, exigir } from "@/lib/auth";
 import { pode } from "@/lib/permissoes";
-import { BANCOS, CATEGORIAS } from "@/lib/financeiro";
+import { BANCOS, categoriaDigitada, categoriasPagar } from "@/lib/financeiro";
 import { configEnvio, enviarEmail, enviarWhats, numeroWhats, textoComprovante, assuntoComprovante } from "@/lib/envio";
 import { nomeRemetente } from "@/lib/whatsapp";
 import { brl, dataDia } from "@/lib/formato";
@@ -67,8 +67,7 @@ async function lancar(form: FormData) {
   const [tipo, idQuem] = String(form.get("quem") || "").split(":");
   const fornecedorId = tipo === "f" ? Number(idQuem) || null : null, funcionarioId = tipo === "c" ? Number(idQuem) || null : null;
   const forn = fornecedorId ? await db.fornecedor.findUnique({ where: { id: fornecedorId } }) : null;
-  const cat = String(form.get("categoria") || "");
-  const categoria = CATEGORIAS.includes(cat) ? cat : funcionarioId ? "Colaboradores" : fornecedorId ? "Fornecedor" : "Outras";
+  const categoria = categoriaDigitada(form.get("categoria"), funcionarioId ? "Colaboradores" : fornecedorId ? "Fornecedor" : "Outras");
   const d = dia(quando);
   const c = await db.contaPagar.create({ data: {
     descricao, categoria, valor, vencimento: d, pagoEm: d, status: "pago", banco: txt(form, "banco"), formaPagamento: txt(form, "forma"),
@@ -149,13 +148,14 @@ export default async function HistoricoPagamentos({ searchParams }: { searchPara
       ...(Number.isFinite(v) && v > 0 ? [{ valor: { gte: v - 0.005, lte: v + 0.005 } }] : []),
     ];
   }
-  const [lista, fornecedores, colaboradores] = await Promise.all([
+  const [lista, fornecedores, colaboradores, categorias] = await Promise.all([
     db.contaPagar.findMany({
       where, orderBy: [{ pagoEm: "desc" }, { id: "desc" }], take: 300,
       include: { fornecedor: true, funcionario: true, pedidoCompra: { select: { notaFiscal: true } }, comprovantes: { select: { id: true, tipo: true, token: true, enviadoEm: true, enviadoPara: true } } },
     }),
     db.fornecedor.findMany({ orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
     db.funcionario.findMany({ orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
+    categoriasPagar(),
   ]);
   const pagos = lista.filter((c) => c.pagoEm && (!de || dia(c.pagoEm) >= de) && (!ate || dia(c.pagoEm) <= ate));
   const total = pagos.reduce((t, c) => t + c.valor, 0), semComp = pagos.filter((c) => !c.comprovantes.length).length;
@@ -184,7 +184,7 @@ export default async function HistoricoPagamentos({ searchParams }: { searchPara
             <label>Descrição<input name="descricao" required placeholder="ex.: DAS do Simples, novembro" autoFocus /></label>
             <label>Valor (R$)<input name="valor" inputMode="decimal" required placeholder="0,00" /></label>
             <label>Pago em<input name="pagoEm" type="date" defaultValue={chave(hoje)} required /></label>
-            <label>Categoria<select name="categoria" defaultValue="Impostos">{CATEGORIAS.map((c) => <option key={c}>{c}</option>)}</select></label>
+            <label>Categoria<input name="categoria" list="cat-hist" defaultValue="Impostos" placeholder="Escolha na lista ou digite uma nova" autoComplete="off" /></label>
             <label>Quem recebeu<select name="quem" defaultValue="">
               <option value="">Ninguém para avisar (só guardar)</option>
               <optgroup label="Fornecedores">{fornecedores.map((f) => <option key={"f" + f.id} value={`f:${f.id}`}>{f.nome}</option>)}</optgroup>
@@ -204,7 +204,8 @@ export default async function HistoricoPagamentos({ searchParams }: { searchPara
         <label style={{ flex: "2 1 260px" }}>Pesquisar<input name="q" defaultValue={q} placeholder="nome, fornecedor, colaborador, nota, valor..." /></label>
         <label>De<input type="date" name="de" defaultValue={de ? chave(de) : ""} /></label>
         <label>Até<input type="date" name="ate" defaultValue={ate ? chave(ate) : ""} /></label>
-        <label>Categoria<select name="cat" defaultValue={sp.cat ?? ""}><option value="">Todas</option>{CATEGORIAS.map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label>Categoria<select name="cat" defaultValue={sp.cat ?? ""}><option value="">Todas</option>{categorias.map((c) => <option key={c}>{c}</option>)}</select></label>
+        <datalist id="cat-hist">{categorias.map((c) => <option key={c} value={c} />)}</datalist>
         <label>Fornecedor<select name="forn" defaultValue={sp.forn ?? ""}><option value="">Todos</option>{fornecedores.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</select></label>
         <label>Colaborador<select name="func" defaultValue={sp.func ?? ""}><option value="">Todos</option>{colaboradores.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</select></label>
         <label>Banco<select name="banco" defaultValue={sp.banco ?? ""}><option value="">Todos</option>{BANCOS.map((b) => <option key={b}>{b}</option>)}</select></label>

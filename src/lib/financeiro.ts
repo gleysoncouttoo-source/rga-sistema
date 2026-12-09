@@ -3,7 +3,35 @@ import type { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { chave, dia, diaUtil, proximoDiaUtil, somaDias } from "./datas";
 
-export const CATEGORIAS = ["Fornecedor", "Colaboradores", "Condomínio", "Aluguel", "Energia", "Água", "Internet/telefone", "Impostos", "Contador", "Frete", "Manutenção", "Tarifas bancárias", "Outras"];
+export const CATEGORIAS = [
+  "Fornecedor", "Colaboradores",
+  // lista da R.G.A (09/12)
+  "Acordo Contratual", "Água, luz", "Aluguéis e condomínio", "Comissão", "Compras", "Custas de Cartório - Protesto", "Depósito Bancário",
+  "Despesa com Pessoal", "Despesas Comerciais", "Despesas de Vendas", "Empréstimo",
+  // as que já existiam
+  "Condomínio", "Aluguel", "Energia", "Água", "Internet/telefone", "Impostos", "Contador", "Frete", "Manutenção", "Tarifas bancárias", "Outras",
+];
+
+/** Categoria digitada ou escolhida (qualquer texto vale; vazio = padrão). */
+export function categoriaDigitada(v: FormDataEntryValue | null, padrao: string) {
+  const s = String(v ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!s) return padrao;
+  // mesma categoria escrita com outras maiúsculas: usa a da lista
+  return [...CATEGORIAS, ...CATEGORIAS_RECEBER].find((c) => c.toLowerCase() === s.toLowerCase()) ?? s;
+}
+
+/** Categorias de saída: as da lista + as que alguém já digitou nas contas. */
+export async function categoriasPagar() {
+  const usadas = await db.contaPagar.findMany({ distinct: ["categoria"], select: { categoria: true } });
+  const extra = usadas.map((u) => u.categoria).filter((c) => c && !CATEGORIAS.includes(c)).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  return [...CATEGORIAS, ...extra];
+}
+/** Categorias de entrada: as da lista + as já digitadas. */
+export async function categoriasReceber() {
+  const usadas = await db.contaReceber.findMany({ distinct: ["categoria"], select: { categoria: true } });
+  const extra = usadas.map((u) => u.categoria).filter((c) => c && !CATEGORIAS_RECEBER.includes(c)).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  return [...CATEGORIAS_RECEBER, ...extra];
+}
 export const CATEGORIAS_RECEBER = ["Vendas", "Site / Shopee", "Serviços", "Outros"];
 export const BANCOS = ["Santander", "Bradesco"];
 
