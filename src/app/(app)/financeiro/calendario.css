@@ -32,3 +32,7 @@
   .lista-dia td { display: block; border: 0; padding: 0; width: auto !important; }
   .lista-dia td:nth-child(2) { flex: 1 1 100%; order: -1; }
 }
+
+/* Botão Pago com o dia real do pagamento */
+form.pago-em { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+form.pago-em input[type="date"] { width: 140px; min-height: 34px; padding: 4px 6px; font-size: .85rem; }

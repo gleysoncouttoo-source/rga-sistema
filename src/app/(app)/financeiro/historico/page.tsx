@@ -35,6 +35,9 @@ const contato = (c: { funcionario: { email: string | null; telefone: string | nu
   return { email: f?.email || null, whats: f?.whatsapp || f?.telefone || null, nome: f?.contato || null };
 };
 
+/** "Pago em" digitado: data válida e não futura. */
+const diaPago = (f: FormData) => { const v = String(f.get("pagoEm") || ""); return /^\d{4}-\d{2}-\d{2}$/.test(v) && dia(v) <= dia() ? dia(v) : null; };
+
 async function anexar(form: FormData) {
   "use server";
   const u = await exigir("financeiro", "editar");
@@ -46,9 +49,12 @@ async function anexar(form: FormData) {
   // um comprovante por pagamento: anexar de novo troca o anterior
   await db.comprovante.deleteMany({ where: { contaPagarId: id } });
   await db.comprovante.create({ data: { contaPagarId: id, nome: String(form.get("arqNome") || "comprovante").slice(0, 120), tipo: m[1], tamanho: dados.length, dados, token: randomBytes(18).toString("base64url"), usuario: u.nome } });
-  await auditar(u.nome, "anexou comprovante", `#${id}`);
-  revalidatePath("/financeiro/historico");
-  redirect(aviso(url, "ok", "Comprovante anexado.") + `#p${id}`);
+  // dia real do pagamento, o do comprovante (ex.: pagou dia 4 e só deu baixa hoje)
+  const novo = diaPago(form);
+  if (novo) await db.contaPagar.update({ where: { id }, data: { pagoEm: novo } });
+  await auditar(u.nome, "anexou comprovante", `#${id}${novo ? ` pago em ${chave(novo)}` : ""}`);
+  revalidatePath("/financeiro/historico"); revalidatePath("/financeiro");
+  redirect(aviso(url, "ok", novo ? `Comprovante anexado e pagamento no dia ${dataDia(novo)}.` : "Comprovante anexado.") + `#p${id}`);
 }
 
 /** Lança direto no histórico um pagamento já feito (imposto, tarifa, conta paga na hora), com o comprovante junto. */
@@ -82,6 +88,14 @@ async function acao(form: FormData) {
   "use server";
   const u = await exigir("financeiro", "editar");
   const id = Number(form.get("id")), a = String(form.get("a")), url = volta(form);
+  if (a === "data") {
+    const novo = diaPago(form);
+    if (!novo) redirect(aviso(url, "erro", "Escolha um dia que já passou.") + `#p${id}`);
+    await db.contaPagar.update({ where: { id, status: "pago" }, data: { pagoEm: novo } });
+    await auditar(u.nome, "mudou o dia do pagamento", `#${id} → ${chave(novo!)}`);
+    revalidatePath("/financeiro/historico"); revalidatePath("/financeiro");
+    redirect(aviso(url, "ok", `Pagamento passou para o dia ${dataDia(novo!)}.`) + `#p${id}`);
+  }
   if (a === "tirar") {
     await db.comprovante.deleteMany({ where: { contaPagarId: id } });
     await auditar(u.nome, "tirou comprovante", `#${id}`);
@@ -221,7 +235,15 @@ export default async function HistoricoPagamentos({ searchParams }: { searchPara
               const texto = textoComprovante(c, nome, remetente), link = comp ? `${base}/api/comprovante/${comp.token}` : "", nW = numeroWhats(whats);
               return (
                 <tr key={c.id} id={`p${c.id}`} className={String(c.id) === sp.id ? "marcado" : undefined}>
-                  <td className="data">{dataDia(dia(c.pagoEm!))}</td>
+                  <td className="data">
+                    {dataDia(dia(c.pagoEm!))}
+                    {edita && (
+                      <details className="mudar-dia">
+                        <summary>mudar dia</summary>
+                        <form action={acao}><H n="id" v={String(c.id)} /><H n="a" v="data" /><H n="voltar" v={url} /><input name="pagoEm" type="date" defaultValue={chave(dia(c.pagoEm!))} max={chave(hoje)} aria-label="Dia em que foi pago" required /><button className="btn sec peq">Salvar</button></form>
+                      </details>
+                    )}
+                  </td>
                   <td>
                     <div><b>{c.descricao}</b></div>
                     <div className="suave pq">{[quem && !c.descricao.includes(quem) ? quem : null, c.categoria, c.parcela && `parcela ${c.parcela}`, nota && `nota ${nota}`, c.banco].filter(Boolean).join(" · ")}</div>
@@ -234,7 +256,7 @@ export default async function HistoricoPagamentos({ searchParams }: { searchPara
                         {edita && (email || whats) && <form action={acao}><H n="id" v={String(c.id)} /><H n="a" v="enviar" /><H n="voltar" v={url} /><button className="btn peq">Enviar comprovante</button></form>}
                       </div>
                     ) : edita ? (
-                      <form action={anexar} className="anexar"><H n="id" v={String(c.id)} /><H n="voltar" v={url} /><ComprovanteInput /><button className="btn sec peq">Anexar</button></form>
+                      <form action={anexar} className="anexar"><H n="id" v={String(c.id)} /><H n="voltar" v={url} /><ComprovanteInput /><label className="pq">Pago em <input name="pagoEm" type="date" defaultValue={chave(dia(c.pagoEm!))} max={chave(hoje)} title="Dia que está no comprovante" /></label><button className="btn sec peq">Anexar</button></form>
                     ) : <span className="suave pq">sem comprovante</span>}
                     {comp && (
                       <div className="suave pq" style={{ marginTop: 4 }}>

@@ -17,3 +17,7 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: inh
   table.hist td:nth-child(2) { flex: 1 1 100%; }
 }
 .topo-hist { display: flex; justify-content: flex-end; margin: 0 0 12px; }
+details.mudar-dia summary { cursor: pointer; font-size: .75rem; text-decoration: underline; }
+details.mudar-dia form { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+details.mudar-dia input[type="date"], .anexar input[type="date"] { min-height: 32px; padding: 3px 6px; font-size: .8rem; width: 135px; }
+table.hist td.data { width: 150px; }

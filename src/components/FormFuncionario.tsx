@@ -32,7 +32,7 @@ export default function FormFuncionario({
       <label>Setor
         <select name="setor" defaultValue={f?.setor ?? ""}>
           <option value="">—</option>
-          {[...new Set([...setores, "Montagem", "Administrativo", "Expedição"])].map((s) => <option key={s}>{s}</option>)}
+          {[...new Set([...setores, "Montagem", "Ferramentaria", "Administrativo", "Expedição"])].map((s) => <option key={s}>{s}</option>)}
         </select>
       </label>
       <label>Tipo de contrato
