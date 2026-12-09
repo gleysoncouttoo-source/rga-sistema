@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { auditar, exigir } from "@/lib/auth";
 import { pode } from "@/lib/permissoes";
-import { BANCOS, CATEGORIAS, CATEGORIAS_RECEBER, diaDoPagamento, diaPagamentoSalario, gerarContasMensais, linhasFluxo } from "@/lib/financeiro";
+import { BANCOS, categoriaDigitada, categoriasPagar, categoriasReceber, diaDoPagamento, diaPagamentoSalario, gerarContasMensais, linhasFluxo } from "@/lib/financeiro";
 import { lerCfgCompras } from "@/lib/planejamento";
 import { brl, dataDia } from "@/lib/formato";
 import { chave, dia, diaUtil, semana, somaDias } from "@/lib/datas";
@@ -42,12 +42,12 @@ async function adicionar(form: FormData) {
   const d0 = dia(venc);
   if (tipo === "entrada") {
     const cat = String(form.get("categoria") || "");
-    await db.contaReceber.create({ data: { descricao, categoria: CATEGORIAS_RECEBER.includes(cat) ? cat : "Vendas", valor, vencimento: d0, banco, observacao } });
+    await db.contaReceber.create({ data: { descricao, categoria: categoriaDigitada(cat, "Vendas"), valor, vencimento: d0, banco, observacao } });
     await auditar(u.nome, "lançou recebimento", `${descricao} ${valor}`);
     revalidatePath("/financeiro");
     redirect(comAviso(url, "ok", "Entrada adicionada."));
   }
-  const categoria = CATEGORIAS.includes(String(form.get("categoria"))) ? String(form.get("categoria")) : "Outras";
+  const categoria = categoriaDigitada(form.get("categoria"), "Outras");
   const fornecedorId = Number(form.get("fornecedorId")) || null;
   const forn = fornecedorId ? await db.fornecedor.findUnique({ where: { id: fornecedorId } }) : null;
   const pag = {
@@ -96,6 +96,7 @@ async function acaoConta(form: FormData) {
       where: { id },
       data: {
         ...(v > 0 ? { valor: v } : {}), ...(venc ? { vencimento: dia(venc) } : {}), banco: txt(form, "banco"),
+        ...(form.get("categoria") != null && !c.pedidoCompraId && !c.funcionarioId ? { categoria: categoriaDigitada(form.get("categoria"), c.categoria) } : {}),
         formaPagamento: txt(form, "forma"), favorecido: txt(form, "favorecido"), chavePix: txt(form, "pix"),
         codigoBarras: txt(form, "codigo")?.replace(/[^0-9]/g, "") || null, observacao: txt(form, "obs"),
         bancoRecebedor: txt(form, "bancoRec"), agencia: txt(form, "agencia"), contaRecebedor: txt(form, "contaRec"), documento: txt(form, "documento"),
@@ -156,6 +157,7 @@ export default async function Financeiro({ searchParams }: { searchParams: Promi
   const url = `/financeiro?dia=${k}`;
 
   const perto = { gte: somaDias(sel, -4), lte: somaDias(sel, 1) };
+  const [catPagar, catReceber] = await Promise.all([categoriasPagar(), categoriasReceber()]);
   const [linhas, pagarDia, receberDia, vencidas, fixas, fornecedores, nSal, cfg] = await Promise.all([
     linhasFluxo(gradeIni, gradeFim, true),
     db.contaPagar.findMany({ where: { status: { in: ["aberto", "pago", "previsto"] }, OR: [{ vencimento: perto }, { pagoEm: { gte: somaDias(sel, -1), lte: somaDias(sel, 1) } }] }, include: { fornecedor: true, comprovantes: { select: { id: true } }, pedidoCompra: { include: { itens: { include: { item: true } } } } }, orderBy: [{ categoria: "asc" }, { descricao: "asc" }] }),
@@ -230,10 +232,10 @@ export default async function Financeiro({ searchParams }: { searchParams: Promi
             <input type="hidden" name="voltar" value={url} />
             <label>Tipo<select name="tipo" defaultValue="saida"><option value="saida">Saída (conta a pagar)</option><option value="entrada">Entrada (a receber)</option></select></label>
             <label>Descrição<input name="descricao" required placeholder="ex.: Condomínio do galpão" autoFocus /></label>
-            <label>Categoria<select name="categoria" defaultValue="Outras">
-              <optgroup label="Saída">{CATEGORIAS.map((c) => <option key={c}>{c}</option>)}</optgroup>
-              <optgroup label="Entrada">{CATEGORIAS_RECEBER.map((c) => <option key={"r" + c} value={c}>{c}</option>)}</optgroup>
-            </select></label>
+            <label>Categoria
+              <input name="categoria" list="cat-contas" placeholder="Escolha na lista ou digite uma nova" autoComplete="off" />
+              <datalist id="cat-contas">{[...new Set([...catPagar, ...catReceber])].map((c) => <option key={c} value={c} />)}</datalist>
+            </label>
             <label>Valor (R$)<input name="valor" inputMode="decimal" required /></label>
             <label>Vencimento<input name="vencimento" type="date" defaultValue={k} required /></label>
             <label>Sai/entra pelo banco<select name="banco"><option value="">—</option>{BANCOS.map((b) => <option key={b}>{b}</option>)}</select></label>
@@ -361,6 +363,7 @@ export default async function Financeiro({ searchParams }: { searchParams: Promi
                       <form action={acaoConta} className="campos" style={{ marginTop: 8 }}>
                         <input type="hidden" name="id" value={c.id} /><input type="hidden" name="a" value="editar" />
                         <label>Valor<input name="valor" inputMode="decimal" defaultValue={c.valor.toFixed(2).replace(".", ",")} /></label>
+                        {!c.pedidoCompraId && !c.funcionarioId && <label>Categoria<input name="categoria" list="cat-pagar" defaultValue={c.categoria} autoComplete="off" /></label>}
                         <label>Vencimento<input name="vencimento" type="date" defaultValue={chave(dia(c.vencimento.toISOString()))} /></label>
                         <label>Forma<select name="forma" defaultValue={c.formaPagamento ?? ""}><option value="">—</option>{FORMAS.map((f) => <option key={f}>{f}</option>)}</select></label>
                         <label>Sai pelo banco<select name="banco" defaultValue={c.banco ?? ""}><option value="">—</option>{BANCOS.map((b) => <option key={b}>{b}</option>)}</select></label>
@@ -403,6 +406,7 @@ export default async function Financeiro({ searchParams }: { searchParams: Promi
         </>)}
       </div>
 
+      <datalist id="cat-pagar">{catPagar.map((c) => <option key={c} value={c} />)}</datalist>
       <h2>Contas fixas (lançadas todo mês)</h2>
       <p className="suave">Salários entram sozinhos no {nSal}º dia útil do mês, com o valor do cadastro de cada colaborador. Para criar uma conta fixa, use <b>Adicionar conta</b> e escolha &quot;Todo mês&quot;.</p>
       <div className="card tabela">
