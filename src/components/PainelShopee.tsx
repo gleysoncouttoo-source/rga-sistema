@@ -10,7 +10,7 @@ function Var({ atual, antes, texto }: { atual: number; antes: number; texto: str
 const n = (v: number | null) => (v == null ? "—" : num(v));
 const LINK = "https://seller.shopee.com.br/portal/sale/order";
 
-export default function PainelShopee({ p, loja, atualizar }: { p: Painel; loja: React.ReactNode; atualizar?: React.ReactNode }) {
+export default function PainelShopee({ p, loja, atualizar, nota = true }: { p: Painel; loja: React.ReactNode; atualizar?: React.ReactNode; nota?: boolean }) {
   const devol = p.cancelamentos == null && p.devolucoes == null ? null : (p.cancelamentos ?? 0) + (p.devolucoes ?? 0);
   const ticket = (x: { vendas: number; pedidos: number }) => (x.pedidos ? brl(x.vendas / x.pedidos, 2) : "—");
   return (
@@ -42,7 +42,7 @@ export default function PainelShopee({ p, loja, atualizar }: { p: Painel; loja: 
         </div>
       )}
 
-      <p className="suave" style={{ marginTop: 0 }}>Vendas = pedidos pagos (sem cancelados), no horário de Brasília. Visitantes, cliques no produto e taxa de conversão a Shopee não libera pela API: esses só no Seller Centre.</p>
+      {nota && <p className="suave" style={{ marginTop: 0 }}>Vendas = pedidos pagos (sem cancelados), no horário de Brasília. Visitantes, cliques no produto e taxa de conversão a Shopee não libera pela API: esses só no Seller Centre.</p>}
       {p.erros.length > 0 && (
         <details className="suave"><summary>{p.erros.length} número(s) a Shopee não devolveu</summary><ul>{p.erros.map((e) => <li key={e}>{e}</li>)}</ul></details>
       )}
