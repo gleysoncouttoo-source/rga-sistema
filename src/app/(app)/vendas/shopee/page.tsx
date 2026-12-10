@@ -6,11 +6,14 @@ import { exigir, auditar } from "@/lib/auth";
 import { pode } from "@/lib/permissoes";
 import { lerPlanilha } from "@/lib/planilha";
 import { lerPedidosShopee } from "@/lib/shopee";
-import { dataHora } from "@/lib/formato";
+import { dataDia, dataHora, num } from "@/lib/formato";
 import AbasVendas from "@/components/AbasVendas";
 import { headers } from "next/headers";
 import { configShopee, urlAutorizacao, sincronizar } from "@/lib/shopeeApi";
 import { sincronizarSeAntigo } from "@/lib/shopeeAuto";
+import { painelShopee, type Painel } from "@/lib/shopeePainel";
+import { previsaoSemana } from "@/lib/previsaoSemana";
+import PainelShopee from "@/components/PainelShopee";
 
 async function origem() {
   const h = await headers();
@@ -27,6 +30,9 @@ async function conexao(form: FormData) {
     try { const r = await sincronizar(); msg = "ok=" + encodeURIComponent(`Conferido: ${r.novos + r.abertos} pedido(s) novo(s), ${r.atualizados + r.cancelados} atualizado(s)${r.semVinculo ? `, ${r.semVinculo} com anúncio sem produto` : ""}.`); }
     catch (e) { msg = "erro=" + encodeURIComponent(e instanceof Error ? e.message : String(e)); }
     redirect("/vendas/shopee?" + msg);
+  }
+  if (a === "painel") {
+    try { await painelShopee(true); } catch (e) { redirect("/vendas/shopee?erro=" + encodeURIComponent(e instanceof Error ? e.message : String(e))); }
   }
   if (a === "baixar") await db.shopeeConexao.update({ where: { id: 1 }, data: { baixarEnviados: form.get("valor") === "1" } });
   if (a === "desconectar") {
@@ -75,6 +81,10 @@ export default async function Shopee({ searchParams }: { searchParams: Promise<{
     db.anuncioCanal.findMany({ where: { canal: "shopee" }, include: { item: true }, orderBy: { chave: "asc" } }),
     db.pedidoVenda.count({ where: { origem: "shopee", status: "aberto" } }),
   ]);
+  let painel: Painel | null = null, erroPainel = "";
+  if (con) { try { painel = await painelShopee(); } catch (e) { erroPainel = e instanceof Error ? e.message : String(e); } }
+  const prev = con ? await previsaoSemana() : null;
+  const daShopee = prev?.vendidos.filter((v) => v.shopee > 0) ?? [];
   return (
     <>
       <h1>Vendas</h1>
@@ -82,6 +92,36 @@ export default async function Shopee({ searchParams }: { searchParams: Promise<{
       {erro && <div className="aviso erro">{erro}</div>}
       {ok && <div className="aviso ok">{ok}</div>}
       {conectado && <div className="aviso ok">Loja conectada! Os pedidos dos últimos 15 dias estão sendo puxados agora; daqui em diante cada pedido novo ou mudança de situação entra sozinho.</div>}
+
+      {con && (
+        <div className="card">
+          {painel ? (
+            <PainelShopee p={painel} loja={con.nomeLoja ?? con.shopId}
+              atualizar={<form action={conexao}><input type="hidden" name="a" value="painel" /><button className="btn sec peq">Atualizar</button></form>} />
+          ) : <div className="aviso erro">Não consegui puxar os números da loja: {erroPainel || "tente de novo em instantes."}</div>}
+        </div>
+      )}
+
+      {prev && (
+        <div className="card">
+          <div className="topo" style={{ marginBottom: 6 }}>
+            <h2 style={{ margin: 0 }}>Vendido na semana passada</h2>
+            <Link className="btn sec peq" href="/compras#previsao">Ver o que comprar →</Link>
+          </div>
+          <p className="suave">De {dataDia(prev.de)} a {dataDia(new Date(prev.ate.getTime() - 86400_000))}, pedidos que entraram no sistema (anúncio ligado a um produto). Em Compras, o sistema usa esta semana para prever o material da próxima.</p>
+          {daShopee.length === 0 ? <p className="suave" style={{ marginBottom: 0 }}>Nenhuma fechadura da Shopee na semana passada.</p> : (
+            <div className="tabela">
+              <table>
+                <thead><tr><th>Produto</th><th className="n">Shopee</th><th className="n">Todos os canais</th></tr></thead>
+                <tbody>{daShopee.map((v) => (
+                  <tr key={v.itemId}><td><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>{v.foto && <img src={v.foto} alt="" width={28} height={28} style={{ borderRadius: 6, objectFit: "cover" }} />}<Link href={`/estoque/${v.itemId}`}>{v.codigo}</Link></span></td><td className="n"><b>{num(v.shopee)}</b></td><td className="n">{num(v.total)}</td></tr>
+                ))}</tbody>
+                <tfoot><tr><th>Total</th><th className="n">{num(daShopee.reduce((s, v) => s + v.shopee, 0))}</th><th className="n">{num(prev.vendidos.reduce((s, v) => s + v.total, 0))}</th></tr></tfoot>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <div className="topo" style={{ marginBottom: 6 }}>

@@ -1,0 +1,145 @@
+// Painel da loja da Shopee (os números do início do Seller Centre), puxados pela API.
+// Fica guardado 15 minutos (Configuracao "shopeePainel") para a tela abrir rápido.
+// Visitantes, cliques no produto e taxa de conversão NÃO existem na API aberta da Shopee.
+import "server-only";
+import { db } from "@/lib/db";
+import { chamar, configShopee, loja } from "@/lib/shopeeApi";
+
+export type Numeros = { vendas: number; pedidos: number };
+export type Painel = {
+  em: string; // quando foi puxado (ISO)
+  aProcessar: number | null; // READY_TO_SHIP
+  processados: number | null; // PROCESSED
+  cancelamentos: number | null; // IN_CANCEL (pedido de cancelamento esperando resposta)
+  devolucoes: number | null; // devoluções/reembolsos em aberto
+  hoje: Numeros; ontem: Numeros; semana: Numeros; semanaPassada: Numeros;
+  ads: { saldo: number | null; hoje: AdsDia; ontem: AdsDia; semana: AdsDia } | null;
+  erros: string[];
+};
+type AdsDia = { gasto: number; vendas: number; roas: number | null };
+
+const CHAVE = "shopeePainel";
+const VALIDADE = 15 * 60_000;
+const agora = () => Math.floor(Date.now() / 1000);
+type Loja = { shopId: string; token: string };
+
+// Dia no horário de Brasília (UTC-3, sem horário de verão)
+const BR = 3 * 3600;
+const inicioDia = (seg: number) => Math.floor((seg - BR) / 86400) * 86400 + BR;
+function inicioSemana(seg: number) { // domingo 00:00
+  const d = inicioDia(seg);
+  const dow = new Date((d - BR) * 1000).getUTCDay();
+  return d - dow * 86400;
+}
+const ddmmaaaa = (seg: number) => { const d = new Date((seg - BR) * 1000); return `${String(d.getUTCDate()).padStart(2, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${d.getUTCFullYear()}`; };
+
+/** Números dos pedidos com a situação pedida (últimos 30 dias, em janelas de 15 dias). */
+async function contar(l: Loja, status: string) {
+  const ate = agora();
+  let n = 0;
+  for (let de = ate - 30 * 86400; de < ate; de += 15 * 86400 - 60) {
+    let cursor = "";
+    for (;;) {
+      const j = await chamar<{ response: { order_list: unknown[]; more: boolean; next_cursor: string } }>("GET", "/api/v2/order/get_order_list", {
+        time_range_field: "create_time", time_from: de, time_to: Math.min(ate, de + 15 * 86400 - 60), page_size: 100, cursor, order_status: status,
+      }, l);
+      n += j.response?.order_list?.length ?? 0;
+      if (!j.response?.more) break;
+      cursor = j.response.next_cursor;
+    }
+  }
+  return n;
+}
+
+/** Pedidos criados desde o domingo da semana passada, com valor e situação. */
+async function pedidosDesde(l: Loja, de: number) {
+  const sns: string[] = [];
+  let cursor = "";
+  for (;;) {
+    const j = await chamar<{ response: { order_list: { order_sn: string }[]; more: boolean; next_cursor: string } }>("GET", "/api/v2/order/get_order_list", {
+      time_range_field: "create_time", time_from: de, time_to: agora(), page_size: 100, cursor,
+    }, l);
+    sns.push(...(j.response?.order_list ?? []).map((o) => o.order_sn));
+    if (!j.response?.more) break;
+    cursor = j.response.next_cursor;
+  }
+  const out: { criado: number; valor: number; status: string }[] = [];
+  for (let i = 0; i < sns.length; i += 50) {
+    const j = await chamar<{ response: { order_list: { create_time: number; total_amount?: number; order_status: string }[] } }>("GET", "/api/v2/order/get_order_detail", {
+      order_sn_list: sns.slice(i, i + 50).join(","), response_optional_fields: "total_amount",
+    }, l);
+    for (const o of j.response?.order_list ?? []) out.push({ criado: o.create_time, valor: o.total_amount ?? 0, status: o.order_status });
+  }
+  return out;
+}
+
+async function devolucoesAbertas(l: Loja) {
+  const j = await chamar<{ response: { return?: { status: string }[]; more?: boolean } }>("GET", "/api/v2/returns/get_return_list", {
+    page_no: 0, page_size: 100, create_time_from: agora() - 30 * 86400, create_time_to: agora(),
+  }, l);
+  return (j.response?.return ?? []).filter((r) => ["REQUESTED", "PROCESSING", "JUDGING", "SELLER_DISPUTE"].includes(r.status)).length;
+}
+
+async function ads(l: Loja, hoje: number, semana: number) {
+  let saldo: number | null = null;
+  try {
+    const b = await chamar<{ response: { total_balance?: number } }>("GET", "/api/v2/ads/get_total_balance", {}, l);
+    saldo = b.response?.total_balance ?? null;
+  } catch { /* sem saldo: segue com o desempenho */ }
+  const de = Math.min(semana, hoje - 86400);
+  const d = await chamar<{ response: { date: string; expense?: number; broad_gmv?: number }[] }>("GET", "/api/v2/ads/get_all_cpc_ads_daily_performance", {
+    start_date: ddmmaaaa(de), end_date: ddmmaaaa(hoje),
+  }, l);
+  const dias = (d.response ?? []).map((x) => ({ dia: x.date, gasto: x.expense ?? 0, vendas: x.broad_gmv ?? 0 }));
+  const soma = (f: (k: string) => boolean): AdsDia => {
+    const s = dias.filter((x) => f(x.dia)).reduce((t, x) => ({ gasto: t.gasto + x.gasto, vendas: t.vendas + x.vendas }), { gasto: 0, vendas: 0 });
+    return { ...s, roas: s.gasto > 0 ? s.vendas / s.gasto : null };
+  };
+  const kHoje = ddmmaaaa(hoje), kOntem = ddmmaaaa(hoje - 86400);
+  const naSemana = new Set(Array.from({ length: 7 }, (_, i) => ddmmaaaa(semana + i * 86400)));
+  return { saldo, hoje: soma((k) => k === kHoje), ontem: soma((k) => k === kOntem), semana: soma((k) => naSemana.has(k)) };
+}
+
+async function puxar(): Promise<Painel> {
+  const l = await loja();
+  const erros: string[] = [];
+  const tenta = async <T,>(nome: string, f: () => Promise<T>): Promise<T | null> => {
+    try { return await f(); } catch (e) { erros.push(`${nome}: ${e instanceof Error ? e.message : e}`); return null; }
+  };
+  const t = agora(), hoje = inicioDia(t), semana = inicioSemana(t), semanaPassada = semana - 7 * 86400;
+  const [aProcessar, processados, cancelamentos, devolucoes, pedidos, propaganda] = await Promise.all([
+    tenta("Envios a processar", () => contar(l, "READY_TO_SHIP")),
+    tenta("Envios processados", () => contar(l, "PROCESSED")),
+    tenta("Cancelamentos", () => contar(l, "IN_CANCEL")),
+    tenta("Devoluções", () => devolucoesAbertas(l)),
+    tenta("Vendas", () => pedidosDesde(l, semanaPassada)),
+    tenta("Shopee Ads", () => ads(l, hoje, semana)),
+  ]);
+  const vale = (pedidos ?? []).filter((p) => p.status !== "UNPAID" && p.status !== "CANCELLED");
+  const soma = (de: number, ate: number): Numeros => {
+    const ps = vale.filter((p) => p.criado >= de && p.criado < ate);
+    return { vendas: ps.reduce((s, p) => s + p.valor, 0), pedidos: ps.length };
+  };
+  return {
+    em: new Date().toISOString(), aProcessar, processados, cancelamentos, devolucoes,
+    hoje: soma(hoje, t + 1), ontem: soma(hoje - 86400, hoje), semana: soma(semana, t + 1), semanaPassada: soma(semanaPassada, semana),
+    ads: propaganda, erros,
+  };
+}
+
+/** Painel guardado (até 15 min) ou puxado de novo. null = loja não conectada. */
+export async function painelShopee(forcar = false): Promise<Painel | null> {
+  if (!configShopee()) return null;
+  const con = await db.shopeeConexao.findUnique({ where: { id: 1 }, select: { id: true } });
+  if (!con) return null;
+  const guardado = await db.configuracao.findUnique({ where: { chave: CHAVE } });
+  if (guardado && !forcar) {
+    try {
+      const p = JSON.parse(guardado.valor) as Painel;
+      if (Date.now() - new Date(p.em).getTime() < VALIDADE) return p;
+    } catch { /* refaz */ }
+  }
+  const p = await puxar();
+  await db.configuracao.upsert({ where: { chave: CHAVE }, update: { valor: JSON.stringify(p) }, create: { chave: CHAVE, valor: JSON.stringify(p) } });
+  return p;
+}

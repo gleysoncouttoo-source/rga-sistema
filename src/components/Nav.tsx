@@ -15,13 +15,16 @@ export function grupoAtivo(itens: Item[], p: string) {
   return melhor?.g ?? null;
 }
 
+// Vendas abre direto na aba Shopee (pedido de 10/12/2026); o endereço /vendas continua sendo Pedidos de venda
+const ENTRADA: Record<string, string> = { "/vendas": "/vendas/shopee" };
+
 export default function Nav({ itens }: { itens: Item[] }) {
   const p = usePathname();
   const ativo = grupoAtivo(itens, p);
   return (
     <>
       {itens.map((g) => (
-        <Link key={g.nome} href={g.abas[0].href} className={g === ativo ? "ativo" : ""}>
+        <Link key={g.nome} href={ENTRADA[g.abas[0].href] ?? g.abas[0].href} className={g === ativo ? "ativo" : ""}>
           {g.nome}
         </Link>
       ))}

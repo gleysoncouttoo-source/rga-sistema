@@ -9,6 +9,7 @@ import { brl, dataDia, qtd } from "@/lib/formato";
 import { chave, dia } from "@/lib/datas";
 import { STATUS_COMPRA } from "@/lib/rotulos";
 import AbasCompras from "@/components/AbasCompras";
+import { previsaoSemana } from "@/lib/previsaoSemana";
 
 async function acao(form: FormData) {
   "use server";
@@ -42,6 +43,10 @@ export default async function Compras({ searchParams }: { searchParams: Promise<
     }),
     db.fornecedor.findMany({ where: { ativo: true }, orderBy: { nome: "asc" } }),
   ]);
+  const prev = await previsaoSemana();
+  const faltam = prev.faltas.filter((f) => f.comprar > 0);
+  const totalPrev = faltam.reduce((t, f) => t + f.comprar * (f.preco ?? 0), 0);
+  const fechaduras = prev.vendidos.reduce((t, v) => t + v.total, 0);
   const ordem = ["sugerido", "aprovado", "recebido", "cancelado"];
   compras.sort((a, b) => ordem.indexOf(a.status) - ordem.indexOf(b.status));
   const sugeridos = compras.filter((c) => c.status === "sugerido");
@@ -58,6 +63,30 @@ export default async function Compras({ searchParams }: { searchParams: Promise<
           O sistema lançou {sugeridos.length} pedido(s) de compra a partir das vendas{paraHoje.length ? `, ${paraHoje.length} para comprar hoje` : ""}. Confira e aprove: ao aprovar, os boletos entram no calendário como contas a pagar.
         </div>
       )}
+      <div id="previsao" className="card">
+        <div className="topo" style={{ marginBottom: 6 }}>
+          <h2 style={{ margin: 0 }}>Próxima semana, pela venda da semana passada</h2>
+          {faltam.length > 0 ? <span className="selo alerta">{faltam.length} item(ns) a comprar · {brl(totalPrev, 0)}</span> : <span className="selo ok">Estoque cobre</span>}
+        </div>
+        <p className="suave">De {dataDia(prev.de)} a {dataDia(new Date(prev.ate.getTime() - 86400_000))} saíram <b>{qtd(fechaduras)}</b> fechadura(s) (Shopee, site, representantes e pedidos diretos).
+          Se a próxima semana vender igual, o sistema desce na estrutura de cada uma, usa o que já tem pronto, em conjunto, em peça e em matéria-prima, e mostra abaixo o que falta comprar (já descontando o que está a caminho).</p>
+        {prev.faltas.length > 0 && (
+          <details open={faltam.length > 0}>
+            <summary style={{ cursor: "pointer", fontWeight: 600 }}>Ver matéria-prima e itens comprados ({prev.faltas.length})</summary>
+            <div className="tabela" style={{ marginTop: 8 }}>
+              <table>
+                <thead><tr><th>Item</th><th>Fornecedor</th><th className="n">Precisa</th><th className="n">Tem livre</th><th className="n">A caminho</th><th className="n">Comprar</th><th className="n">Valor</th></tr></thead>
+                <tbody>{prev.faltas.map((f) => (
+                  <tr key={f.itemId}><td><Link href={`/estoque/${f.itemId}`}>{f.nome}</Link></td><td>{f.fornecedor ?? <span className="suave">—</span>}</td><td className="n">{qtd(f.precisa, f.unidade)}</td><td className="n">{qtd(f.disponivel, f.unidade)}</td><td className="n">{qtd(f.aCaminho, f.unidade)}</td>
+                    <td className="n">{f.comprar > 0 ? <b style={{ color: "var(--erro)" }}>{qtd(f.comprar, f.unidade)}</b> : <span className="suave">—</span>}</td><td className="n">{f.comprar > 0 && f.preco ? brl(f.comprar * f.preco) : ""}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </details>
+        )}
+        {prev.vendidos.length === 0 && <p className="suave" style={{ marginBottom: 0 }}>Nenhuma venda registrada na semana passada.</p>}
+      </div>
+
       <div className="abas">
         <a href="/compras" className={todos ? "" : "ativo"}>Em andamento</a>
         <a href="/compras?ver=todos" className={todos ? "ativo" : ""}>Todos</a>
