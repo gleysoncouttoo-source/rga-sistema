@@ -11,6 +11,7 @@ async function acaoPedir(form: FormData) {
   if (!email.includes("@")) redirect("/rep/esqueci?erro=" + encodeURIComponent("Digite o e-mail cadastrado."));
   const r = await pedirRedefinicao(email, await baseUrl());
   if (r === "falhou") redirect("/rep/esqueci?erro=" + encodeURIComponent("Não conseguimos mandar o e-mail agora. Tente de novo em alguns minutos ou fale com a R.G.A no WhatsApp."));
+  if (r === "espera") redirect("/rep/redefinir?enviado=2");
   redirect("/rep/redefinir?enviado=1");
 }
 

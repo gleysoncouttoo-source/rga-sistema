@@ -57,7 +57,7 @@ export default async function ListaRepresentantes({ searchParams }: { searchPara
   const q = (sp.q ?? "").trim();
   const mes = periodo("mes");
   const ufFiltro = UFS.some(([s]) => s === sp.uf) ? sp.uf! : "";
-  const [todos, aj, vendasMes, paraArea] = await Promise.all([
+  const [todos, aj, vendasMes, paraArea, emailsSenha] = await Promise.all([
     db.representante.findMany({
       where: { ...(sp.status ? { status: sp.status } : { status: { not: "recusado" } }), ...(sp.tipo ? { tipo: sp.tipo } : {}), ...(q ? { OR: [{ nome: { contains: q, mode: "insensitive" } }, { cidade: { contains: q, mode: "insensitive" } }, { empresa: { contains: q, mode: "insensitive" } }, { email: { contains: q, mode: "insensitive" } }] } : {}) },
       include: { _count: { select: { pedidos: true, clientes: true } } },
@@ -66,6 +66,7 @@ export default async function ListaRepresentantes({ searchParams }: { searchPara
     lerAjustes(),
     db.repPedido.groupBy({ by: ["representanteId"], where: { status: { not: "cancelado" }, criadoEm: { gte: mes.de! } }, _sum: { total: true } }),
     db.representante.findMany({ where: { tipo: "rep", status: { in: ["ativo", "pendente"] } }, select: { id: true, nome: true, status: true, tipo: true, areas: true } }),
+    db.repEmail.findMany({ where: { criadoEm: { gte: new Date(Date.now() - 7 * 86_400_000) } }, orderBy: { criadoEm: "desc" }, take: 30 }),
   ]);
   const reps = ufFiltro ? todos.filter((r) => lerAreas(r.areas).some((a) => a.uf === ufFiltro)) : todos;
   // aviso de área repetida: só gestores para cima
@@ -135,6 +136,17 @@ export default async function ListaRepresentantes({ searchParams }: { searchPara
           </form>
         </details>
       )}
+      <details className="card"><summary><b>E-mails da área do representante (últimos 7 dias)</b>{emailsSenha.some((e) => !e.ok) ? <span className="selo erro" style={{ marginLeft: 8 }}>{emailsSenha.filter((e) => !e.ok).length} não saíram</span> : null}</summary>
+        <p className="suave">Inclui cada pedido de &quot;Esqueci minha senha&quot;, mesmo quando o e-mail digitado não tem cadastro ou a conta não está liberada. Se saiu e a pessoa não achou, peça para olhar o spam e a aba Promoções.</p>
+        {emailsSenha.length === 0 ? <p className="suave">Nada nos últimos 7 dias.</p> : (
+          <div className="tabela"><table>
+            <thead><tr><th>Quando</th><th>Para</th><th>Assunto</th><th>Resultado</th><th>Detalhe</th></tr></thead>
+            <tbody>{emailsSenha.map((e) => (
+              <tr key={e.id}><td>{dataHora(e.criadoEm)}</td><td>{e.para}</td><td>{e.assunto}</td><td><span className={`selo ${e.ok ? "ok" : "erro"}`}>{e.ok ? `Saiu (${e.via})` : "Não saiu"}</span></td><td className="suave">{e.detalhe ?? ""}</td></tr>
+            ))}</tbody>
+          </table></div>
+        )}
+      </details>
       <p className="suave">Endereço da área para os representantes: <b>https://rga-sistema.vercel.app/rep</b></p>
     </>
   );
