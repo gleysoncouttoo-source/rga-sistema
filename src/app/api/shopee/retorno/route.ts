@@ -17,6 +17,6 @@ export async function GET(req: Request) {
   } catch (e) {
     return volta("erro=" + encodeURIComponent(`Não consegui conectar: ${e instanceof Error ? e.message : e}`));
   }
-  after(() => sincronizar().catch(() => undefined));
+  after(() => sincronizar(shopId).catch(() => undefined));
   return volta("conectado=1");
 }
