@@ -28,7 +28,7 @@ export function urlAutorizacao(retorno: string) {
   return `${c.host}${path}?${q}`;
 }
 
-async function chamar<T>(metodo: "GET" | "POST", path: string, params: Record<string, string | number>, loja?: { shopId: string; token: string }, corpo?: unknown): Promise<T> {
+export async function chamar<T>(metodo: "GET" | "POST", path: string, params: Record<string, string | number>, loja?: { shopId: string; token: string }, corpo?: unknown): Promise<T> {
   const c = cfg(), ts = agora();
   const base = `${c.partnerId}${path}${ts}${loja ? loja.token + loja.shopId : ""}`;
   const q = new URLSearchParams({ partner_id: String(c.partnerId), timestamp: String(ts), sign: assinar(c.chave, base) });
@@ -59,7 +59,7 @@ export async function conectarLoja(code: string, shopId: string, usuario: string
 }
 
 /** Token válido (renova sozinho quando faltam menos de 5 minutos). */
-async function loja() {
+export async function loja() {
   const con = await db.shopeeConexao.findUnique({ where: { id: 1 } });
   if (!con) throw new Error("Loja da Shopee não conectada.");
   if (con.expiraEm.getTime() > Date.now()) return { shopId: con.shopId, token: con.accessToken, con };
