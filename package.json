@@ -10,7 +10,7 @@
     "db:seed": "node prisma/seed.mjs",
     "setup": "prisma db push && node prisma/seed.mjs",
     "postinstall": "prisma generate",
-    "vercel-build": "prisma db push --skip-generate && node prisma/seed.mjs && next build"
+    "vercel-build": "node scripts/banco.mjs && next build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
