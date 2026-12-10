@@ -1,6 +1,7 @@
-type Aba = "pedidos" | "metricas" | "anuncios" | "shopee" | "precos-site";
+type Aba = "pedidos" | "metricas" | "anuncios" | "shopee" | "oferta-relampago" | "precos-site";
 const ABAS: [Aba, string, string][] = [
   ["shopee", "Shopee", "/vendas/shopee"],
+  ["oferta-relampago", "Oferta relâmpago", "/vendas/oferta-relampago"],
   ["pedidos", "Pedidos de venda", "/vendas"],
   ["metricas", "Métricas e recordes", "/vendas/metricas"],
   ["anuncios", "Lucro por anúncio", "/vendas/anuncios"],
