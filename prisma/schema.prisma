@@ -1214,3 +1214,17 @@ model FiscalProduto {
   unidade      String   @default("UN")
   atualizadoEm DateTime @default(now()) @updatedAt
 }
+
+// Ofertas relâmpago da loja que o sistema criou sozinho (cópia da última oferta feita na loja)
+model ShopeeOfertaCriada {
+  id          Int      @id @default(autoincrement())
+  flashSaleId String   @unique
+  timeslotId  String
+  inicio      DateTime
+  fim         DateTime
+  modeloId    String // oferta copiada
+  itens       Int      @default(0) // produtos/variações colocados
+  falhas      String? // o que a Shopee recusou
+  desligada   Boolean  @default(false)
+  criadoEm    DateTime @default(now())
+}
