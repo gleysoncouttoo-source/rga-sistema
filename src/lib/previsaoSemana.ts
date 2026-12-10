@@ -15,20 +15,23 @@ export function semanaPassada(agora = Date.now()) {
 }
 
 export type Vendido = { itemId: number; codigo: string; nome: string; foto: string | null; total: number; shopee: number };
+export type Produzir = { itemId: number; codigo: string; nome: string; foto: string | null; vendido: number; disponivel: number; emLote: number; produzir: number };
 export type Falta = { itemId: number; nome: string; unidade: string; precisa: number; disponivel: number; aCaminho: number; comprar: number; fornecedor: string | null; preco: number | null };
 
 const arred = (n: number) => Math.round(n * 1000) / 1000;
 
 export async function previsaoSemana() {
   const { de, ate } = semanaPassada();
-  const [itensVenda, lista, sal] = await Promise.all([
+  const [itensVenda, lista, sal, lotes] = await Promise.all([
     db.pedidoVendaItem.findMany({
       where: { pedidoVenda: { status: { not: "cancelado" }, dataPedido: { gte: de, lt: ate } } },
       select: { itemId: true, quantidade: true, pedidoVenda: { select: { origem: true } } },
     }),
     db.item.findMany({ select: { id: true, codigo: true, nome: true, foto: true, origem: true, unidade: true, precoCompra: true, fornecedor: { select: { nome: true } }, componentes: { select: { filhoId: true, quantidade: true } } } }),
     saldos(),
+    db.lote.groupBy({ by: ["itemId"], where: { status: "aberto" }, _sum: { planejado: true } }),
   ]);
+  const emLote = new Map(lotes.map((l) => [l.itemId, l._sum.planejado ?? 0]));
   const itens = new Map(lista.map((i) => [i.id, i]));
 
   const vend = new Map<number, Vendido>();
@@ -56,6 +59,12 @@ export async function previsaoSemana() {
   };
   for (const v of vendidos) explodir(v.itemId, v.total, 0);
 
+  // ordens de produção da semana: fechadura vendida - pronta livre - o que já está em lote aberto
+  const produzir: Produzir[] = vendidos.map((v) => {
+    const disponivel = Math.max(0, sal.get(v.itemId)?.disponivel ?? 0), lote = emLote.get(v.itemId) ?? 0;
+    return { itemId: v.itemId, codigo: v.codigo, nome: v.nome, foto: v.foto, vendido: v.total, disponivel, emLote: lote, produzir: Math.max(0, Math.ceil(v.total - disponivel - lote)) };
+  });
+
   const faltas: Falta[] = [];
   for (const [id, precisa] of precisaComprar) {
     const it = itens.get(id)!;
@@ -64,5 +73,5 @@ export async function previsaoSemana() {
     faltas.push({ itemId: id, nome: it.nome, unidade: it.unidade, precisa, disponivel, aCaminho, comprar: arred(Math.max(0, precisa - disponivel - aCaminho)), fornecedor: it.fornecedor?.nome ?? null, preco: it.precoCompra });
   }
   faltas.sort((a, b) => b.comprar * (b.preco ?? 0) - a.comprar * (a.preco ?? 0) || b.comprar - a.comprar);
-  return { de, ate, vendidos, faltas };
+  return { de, ate, vendidos, faltas, produzir };
 }

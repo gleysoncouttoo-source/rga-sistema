@@ -199,6 +199,13 @@ export async function analisarPedido(pedidoId: number, usuario = "Sistema") {
     for (const pi of pedido.itens) explodir(pi.itemId, pi.quantidade, 0, entrega);
 
     for (const [itemId, quantidade] of reservar) await tx.reserva.create({ data: { itemId, pedidoVendaId: pedidoId, quantidade } });
+    // Pedido da Shopee vira ordem de produção; a matéria-prima entra na compra da SEMANA (Compras → Próxima semana),
+    // não numa compra por pedido (pedido do gleyson, 10/12/2026)
+    const semanal = pedido.origem === "shopee";
+    if (semanal) {
+      for (const l of linhas) if ((l.aComprar ?? 0) > 0) l.aviso = [l.aviso, "Entra na compra da semana (Compras → Próxima semana)."].filter(Boolean).join(" ");
+      comprar.clear();
+    }
     if (linhas.length) await tx.necessidade.createMany({ data: linhas });
 
     // agrupa por fornecedor e escolhe a melhor data para cada pedido de compra
@@ -248,6 +255,50 @@ export async function analisarPedido(pedidoId: number, usuario = "Sistema") {
 }
 
 const arred = (x: number) => Math.round(x * 1e6) / 1e6;
+
+// ───────── Compra da semana (pela venda da semana passada) ─────────
+/** Lança um pedido de compra "sugerido" por fornecedor com as quantidades da semana, para chegar até `precisaEm`. */
+export async function criarComprasSemana(itensSemana: { itemId: number; quantidade: number }[], precisaEm: Date, usuario: string) {
+  return db.$transaction(async (tx) => {
+    const cfg = await lerCfgCompras(tx);
+    const hoje = dia();
+    const ids = itensSemana.filter((x) => x.quantidade > 0).map((x) => x.itemId);
+    const lista = await tx.item.findMany({ where: { id: { in: ids } }, include: { fornecedor: true, ofertas: true } });
+    const itens = new Map(lista.map((i) => [i.id, i]));
+    const grupos = new Map<number | null, { itemId: number; qtd: number }[]>();
+    for (const x of itensSemana) {
+      const it = itens.get(x.itemId);
+      if (!it || x.quantidade <= 0) continue;
+      grupos.set(it.fornecedorId ?? null, [...(grupos.get(it.fornecedorId ?? null) ?? []), { itemId: x.itemId, qtd: arred(x.quantidade) }]);
+    }
+    const contagem = await contarBoletos(tx, hoje, somaDias(hoje, 200));
+    const criadas: number[] = [];
+    for (const [fornecedorId, its] of grupos) {
+      const forn = fornecedorId ? itens.get(its[0].itemId)!.fornecedor! : null;
+      const oferta = (itemId: number) => (fornecedorId ? itens.get(itemId)!.ofertas.find((o) => o.fornecedorId === fornecedorId) : undefined);
+      const lead = Math.max(...its.map((x) => oferta(x.itemId)?.prazoEntregaDias ?? forn?.prazoEntregaDias ?? 7));
+      const limite = diaUtilAnterior(somaDias(precisaEm, -(lead + cfg.folgaCompraDias)));
+      const prazos = lerPrazos(its.map((x) => oferta(x.itemId)?.prazoPagamento).find(Boolean) ?? forn?.prazoPagamento ?? "28");
+      const esc = escolherData(prazos, limite, contagem, cfg, hoje);
+      esc.motivo = "Compra da semana (pela venda da semana passada). " + (forn ? "" : "Item sem fornecedor cadastrado: escolha o fornecedor. ") + esc.motivo;
+      const itensCompra = its.map((x) => {
+        const it = itens.get(x.itemId)!;
+        const of = oferta(x.itemId);
+        const minimo = of?.compraMinima ?? it.loteMinimo;
+        return { itemId: x.itemId, quantidade: arred(minimo && x.qtd < minimo ? minimo : x.qtd), necessaria: x.qtd, precoUnitario: of?.preco ?? it.precoCompra };
+      });
+      const valor = itensCompra.reduce((s, x) => s + x.quantidade * (x.precoUnitario ?? 0), 0);
+      const pc = await tx.pedidoCompra.create({
+        data: { fornecedorId, status: "sugerido", dataCompra: esc.data, dataLimite: limite, chegadaPrevista: somaDias(esc.data, lead), urgente: esc.urgente, motivo: esc.motivo, itens: { create: itensCompra } },
+      });
+      await lancarBoletos(tx, pc.id, fornecedorId, forn?.nome ?? "fornecedor a definir", esc.vencimentos, valor, "previsto");
+      for (const v of esc.vencimentos) contagem.set(chave(v), (contagem.get(chave(v)) ?? 0) + 1);
+      criadas.push(pc.id);
+    }
+    await tx.auditoria.create({ data: { usuario, acao: "lançou compras da semana", detalhe: criadas.map((c) => "#" + c).join(", ") || "nada a comprar" } });
+    return criadas;
+  }, { timeout: 30_000 });
+}
 const fmt = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 
 // ───────── Entrada de pedidos ─────────

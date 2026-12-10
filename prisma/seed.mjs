@@ -7,6 +7,7 @@ import { aplicarPlanilha2026_11 } from "./planilha-2026-11.mjs";
 import { aplicarPlanilha2026_12 } from "./planilha-2026-12.mjs";
 import { carregarRoteiros } from "./roteiros.mjs";
 import { carregarFotos } from "./fotos.mjs";
+import { limparComprasShopee } from "./limpa-compras-shopee.mjs";
 
 const prisma = new PrismaClient();
 
@@ -121,6 +122,7 @@ async function main() {
   await aplicarPlanilha2026_12(prisma);
   await carregarRoteiros(prisma);
   await carregarFotos(prisma);
+  await limparComprasShopee(prisma);
   // aba Fornecedores: item que já tem fornecedor aparece na lista dele (só cria o que falta)
   const ligados = await prisma.item.findMany({ where: { fornecedorId: { not: null }, ativo: true }, select: { id: true, fornecedorId: true, precoCompra: true, loteMinimo: true } });
   if (ligados.length) {

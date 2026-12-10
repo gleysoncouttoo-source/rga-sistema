@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { exigir } from "@/lib/auth";
 import { pode } from "@/lib/permissoes";
-import { aprovarCompra, cancelarCompra, reprogramarCompra } from "@/lib/planejamento";
+import { aprovarCompra, cancelarCompra, criarComprasSemana, reprogramarCompra } from "@/lib/planejamento";
+import { somaDias } from "@/lib/datas";
 import { brl, dataDia, qtd } from "@/lib/formato";
 import { chave, dia } from "@/lib/datas";
 import { STATUS_COMPRA } from "@/lib/rotulos";
@@ -31,7 +32,30 @@ async function acao(form: FormData) {
   redirect(`/compras#c${id}`);
 }
 
-export default async function Compras({ searchParams }: { searchParams: Promise<{ erro?: string; ver?: string }> }) {
+async function semana(form: FormData) {
+  "use server";
+  const a = String(form.get("a"));
+  const u = await exigir(a === "producao" ? "producao" : "compras", "criar");
+  const prev = await previsaoSemana();
+  if (a === "producao") {
+    const faz = prev.produzir.filter((p) => p.produzir > 0);
+    const numeros: string[] = [];
+    for (const p of faz) {
+      const ult = await db.lote.findFirst({ orderBy: { id: "desc" }, select: { id: true } });
+      const l = await db.lote.create({ data: { numero: `L-${String((ult?.id ?? 0) + 1).padStart(4, "0")}`, itemId: p.itemId, planejado: p.produzir, criadoPor: u.nome } });
+      numeros.push(`${l.numero} ${p.codigo} × ${p.produzir}`);
+    }
+    await db.auditoria.create({ data: { usuario: u.nome, acao: "criou ordens de produção da semana", detalhe: numeros.join(", ") || "nada a produzir" } });
+    revalidatePath("/compras");
+    redirect("/compras?ok=" + encodeURIComponent(numeros.length ? `${numeros.length} ordem(ns) de produção criada(s): ${numeros.join(" · ")}. Elas aparecem em Produção.` : "Nada a produzir: o estoque e os lotes abertos já cobrem a semana.") + "#previsao");
+  }
+  const itens = prev.faltas.filter((f) => f.comprar > 0).map((f) => ({ itemId: f.itemId, quantidade: f.comprar }));
+  const criadas = await criarComprasSemana(itens, somaDias(dia(), 7), u.nome);
+  revalidatePath("/compras");
+  redirect("/compras?ok=" + encodeURIComponent(criadas.length ? `Compra da semana lançada: ${criadas.map((c) => "#" + c).join(", ")}. Confira e aprove abaixo.` : "Nada a comprar para a semana."));
+}
+
+export default async function Compras({ searchParams }: { searchParams: Promise<{ erro?: string; ver?: string; ok?: string }> }) {
   const u = await exigir("compras");
   const sp = await searchParams;
   const todos = sp.ver === "todos";
@@ -58,6 +82,7 @@ export default async function Compras({ searchParams }: { searchParams: Promise<
       <h1>Compras</h1>
       <AbasCompras ativo="pedidos" />
       {sp.erro && <div className="aviso erro">{sp.erro}</div>}
+      {sp.ok && <div className="aviso ok">{sp.ok}</div>}
       {sugeridos.length > 0 && (
         <div className="aviso alerta">
           O sistema lançou {sugeridos.length} pedido(s) de compra a partir das vendas{paraHoje.length ? `, ${paraHoje.length} para comprar hoje` : ""}. Confira e aprove: ao aprovar, os boletos entram no calendário como contas a pagar.
@@ -69,7 +94,7 @@ export default async function Compras({ searchParams }: { searchParams: Promise<
           {faltam.length > 0 ? <span className="selo alerta">{faltam.length} item(ns) a comprar · {brl(totalPrev, 0)}</span> : <span className="selo ok">Estoque cobre</span>}
         </div>
         <p className="suave">De {dataDia(prev.de)} a {dataDia(new Date(prev.ate.getTime() - 86400_000))} saíram <b>{qtd(fechaduras)}</b> fechadura(s) (Shopee, site, representantes e pedidos diretos).
-          Se a próxima semana vender igual, o sistema desce na estrutura de cada uma, usa o que já tem pronto, em conjunto, em peça e em matéria-prima, e mostra abaixo o que falta comprar (já descontando o que está a caminho).</p>
+          Pedido da Shopee não gera compra sozinho: vira ordem de produção, e a compra sai daqui, com a quantidade da semana. Se a próxima semana vender igual, o sistema desce na estrutura de cada uma, usa o que já tem pronto, em conjunto, em peça e em matéria-prima, e mostra abaixo o que falta comprar (já descontando o que está a caminho).</p>
         {prev.faltas.length > 0 && (
           <details open={faltam.length > 0}>
             <summary style={{ cursor: "pointer", fontWeight: 600 }}>Ver matéria-prima e itens comprados ({prev.faltas.length})</summary>
@@ -85,6 +110,26 @@ export default async function Compras({ searchParams }: { searchParams: Promise<
           </details>
         )}
         {prev.vendidos.length === 0 && <p className="suave" style={{ marginBottom: 0 }}>Nenhuma venda registrada na semana passada.</p>}
+        {prev.produzir.length > 0 && (
+          <details style={{ marginTop: 10 }} open={prev.produzir.some((p) => p.produzir > 0)}>
+            <summary style={{ cursor: "pointer", fontWeight: 600 }}>Ordens de produção da semana ({prev.produzir.filter((p) => p.produzir > 0).length})</summary>
+            <div className="tabela" style={{ marginTop: 8 }}>
+              <table>
+                <thead><tr><th>Fechadura</th><th className="n">Vendeu</th><th className="n">Pronta livre</th><th className="n">Em lote aberto</th><th className="n">Produzir</th></tr></thead>
+                <tbody>{prev.produzir.map((p) => (
+                  <tr key={p.itemId}><td><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>{p.foto && <img src={p.foto} alt="" width={26} height={26} style={{ borderRadius: 6, objectFit: "cover" }} />}<Link href={`/estoque/${p.itemId}`}>{p.codigo}</Link></span></td>
+                    <td className="n">{qtd(p.vendido)}</td><td className="n">{qtd(p.disponivel)}</td><td className="n">{qtd(p.emLote)}</td><td className="n">{p.produzir > 0 ? <b>{qtd(p.produzir)}</b> : <span className="suave">—</span>}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </details>
+        )}
+        {(pode(u.permissoes, "producao", "criar") || pode(u.permissoes, "compras", "criar")) && prev.vendidos.length > 0 && (
+          <div className="acoes" style={{ marginTop: 12, flexWrap: "wrap" }}>
+            {pode(u.permissoes, "producao", "criar") && prev.produzir.some((p) => p.produzir > 0) && <form action={semana}><input type="hidden" name="a" value="producao" /><button className="btn">Criar ordens de produção da semana</button></form>}
+            {pode(u.permissoes, "compras", "criar") && faltam.length > 0 && <form action={semana}><input type="hidden" name="a" value="compras" /><button className="btn sec">Lançar compra da semana ({brl(totalPrev, 0)})</button></form>}
+          </div>
+        )}
       </div>
 
       <div className="abas">
