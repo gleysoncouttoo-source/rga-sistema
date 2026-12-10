@@ -22,7 +22,8 @@ export default async function Redefinir({ searchParams }: { searchParams: Promis
   return (
     <div className="rep-caixa card">
       <h1>Criar senha nova</h1>
-      {sp.enviado && <div className="aviso ok">Se o e-mail for de uma conta liberada, mandamos o link e o código agora. Veja a caixa de entrada e também o spam. Vale por 30 minutos.</div>}
+      {sp.enviado === "2" && <div className="aviso alerta">Já mandamos um e-mail há menos de 1 minuto. Espere chegar (veja também o spam e a aba Promoções) antes de pedir outro.</div>}
+      {sp.enviado === "1" && <div className="aviso ok">Se o e-mail for de uma conta liberada, mandamos o link e o código agora. Veja a caixa de entrada e também o spam. Vale por 30 minutos.</div>}
       {sp.erro && <div className="aviso erro">{sp.erro}</div>}
       <form action={acaoRedefinir} className="rep-form">
         {t ? <input type="hidden" name="t" value={t} /> : (

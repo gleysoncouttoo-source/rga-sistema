@@ -3,6 +3,7 @@
 // 2) Resend, se configurado; 3) e-mail da hospedagem do site (enviar-email.php, PHP mail(): o Gmail costuma recusar).
 import "server-only";
 import nodemailer from "nodemailer";
+import { db } from "./db";
 
 const URL_SITE = "https://rgaindustria.com.br/representantes/enviar-email.php";
 
@@ -21,31 +22,58 @@ ${rodape ? `<p style="margin:16px 0 0;color:#6b7280;font-size:13px;line-height:1
 </div></div></body></html>`;
 }
 
-export async function enviarEmailRep(para: string, assunto: string, texto: string, html: string): Promise<boolean> {
+/** Guarda a tentativa (sem o conteúdo do e-mail). Nunca derruba o envio. */
+export async function registrarEmailRep(para: string, assunto: string, ok: boolean, via: string | null, detalhe: string | null) {
   try {
-    if (process.env.SMTP_USER && process.env.SMTP_PASS) {
-      try {
-        const t = nodemailer.createTransport({
-          host: process.env.SMTP_HOST || "smtp.hostinger.com", port: Number(process.env.SMTP_PORT || 465), secure: Number(process.env.SMTP_PORT || 465) === 465,
-          auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-        });
-        await t.sendMail({ from: { name: "R.G.A Indústria", address: process.env.SMTP_USER }, to: para, subject: assunto, text: texto, html });
-        return true;
-      } catch (e) {
-        console.error("SMTP falhou", (e as Error).message);
-      }
+    await db.repEmail.create({ data: { para: para.slice(0, 190), assunto: assunto.slice(0, 190), ok, via, detalhe: detalhe?.slice(0, 500) ?? null } });
+  } catch (e) {
+    console.error("Não guardou o registro do e-mail", (e as Error).message);
+  }
+}
+
+/** Manda e devolve como foi: ok, por onde saiu e o erro de cada caminho que falhou. */
+export async function enviarEmailRepDetalhe(para: string, assunto: string, texto: string, html: string): Promise<{ ok: boolean; via: string | null; detalhe: string | null }> {
+  const erros: string[] = [];
+  const fim = async (ok: boolean, via: string | null) => {
+    const detalhe = erros.length ? erros.join(" | ") : null;
+    await registrarEmailRep(para, assunto, ok, via, detalhe);
+    return { ok, via, detalhe };
+  };
+  if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+    try {
+      const porta = Number(process.env.SMTP_PORT || 465);
+      const t = nodemailer.createTransport({
+        host: process.env.SMTP_HOST || "smtp.hostinger.com", port: porta, secure: porta === 465,
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+        connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 20_000,
+      });
+      const info = await t.sendMail({ from: { name: "R.G.A Indústria", address: process.env.SMTP_USER }, to: para, subject: assunto, text: texto, html });
+      if (info.rejected?.length) erros.push(`SMTP recusou o destinatário: ${String(info.response ?? "").slice(0, 150)}`);
+      else return fim(true, "smtp");
+    } catch (e) {
+      console.error("SMTP falhou", (e as Error).message);
+      erros.push(`SMTP: ${(e as Error).message}`);
     }
-    if (process.env.RESEND_API_KEY && process.env.EMAIL_REMETENTE) {
+  } else erros.push("SMTP não configurado (SMTP_USER/SMTP_PASS)");
+  if (process.env.RESEND_API_KEY && process.env.EMAIL_REMETENTE) {
+    try {
       const r = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
         body: JSON.stringify({ from: process.env.EMAIL_REMETENTE, to: [para], subject: assunto, text: texto, html }),
+        signal: AbortSignal.timeout(15_000),
       });
-      if (r.ok) return true;
-      console.error("Resend falhou", r.status, (await r.text()).slice(0, 200));
+      if (r.ok) return fim(true, "resend");
+      const t = (await r.text()).slice(0, 200);
+      console.error("Resend falhou", r.status, t);
+      erros.push(`Resend ${r.status}: ${t}`);
+    } catch (e) {
+      erros.push(`Resend: ${(e as Error).message}`);
     }
-    const token = process.env.SITE_API_TOKEN;
-    if (!token) return false;
+  }
+  const token = process.env.SITE_API_TOKEN;
+  if (!token) return fim(false, null);
+  try {
     const r = await fetch(URL_SITE, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "X-Rga-Token": token, "Content-Type": "application/json" },
@@ -53,12 +81,17 @@ export async function enviarEmailRep(para: string, assunto: string, texto: strin
       signal: AbortSignal.timeout(15_000),
     });
     const j = (await r.json().catch(() => null)) as { ok?: boolean } | null;
-    if (!r.ok || !j?.ok) console.error("E-mail pelo site falhou", r.status);
-    return !!(r.ok && j?.ok);
+    if (r.ok && j?.ok) return fim(true, "site (PHP mail, o Gmail costuma recusar)");
+    console.error("E-mail pelo site falhou", r.status);
+    erros.push(`Site (PHP) ${r.status}`);
   } catch (e) {
-    console.error("E-mail não foi", (e as Error).message);
-    return false;
+    erros.push(`Site (PHP): ${(e as Error).message}`);
   }
+  return fim(false, null);
+}
+
+export async function enviarEmailRep(para: string, assunto: string, texto: string, html: string): Promise<boolean> {
+  return (await enviarEmailRepDetalhe(para, assunto, texto, html)).ok;
 }
 
 export { esc as escHtml };

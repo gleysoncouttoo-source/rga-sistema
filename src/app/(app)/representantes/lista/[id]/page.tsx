@@ -8,6 +8,8 @@ import { STATUS_CONTA, STATUS_COMISSAO, TIPOS, classeStatus, lerAjustes, nomeSta
 import { brl, dataDia, dataHora } from "@/lib/formato";
 import AreaAtuacao from "@/components/AreaAtuacao";
 import { cruzamento, lerAreas, veAvisoArea } from "@/lib/repArea";
+import { pedirRedefinicaoDetalhe } from "@/lib/repSenha";
+import { baseUrl } from "@/lib/baseUrl";
 
 const txt = (f: FormData, k: string, max = 200) => String(f.get(k) ?? "").trim().slice(0, max);
 const numOuNull = (f: FormData, k: string) => { const s = txt(f, k).replace(",", "."); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; };
@@ -46,7 +48,18 @@ async function novaSenha(form: FormData) {
   redirect(`/representantes/lista/${id}?senha=${tmp}`);
 }
 
-export default async function Representante({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string; senha?: string }> }) {
+async function mandarCodigo(form: FormData) {
+  "use server";
+  const u = await exigir("representantes", "editar");
+  const id = Number(form.get("id"));
+  const r = await db.representante.findUniqueOrThrow({ where: { id } });
+  const res = await pedirRedefinicaoDetalhe(r.email, await baseUrl());
+  await auditar(u.nome, "mandou código de senha nova para representante", r.nome);
+  const chave = res.r === "falhou" ? "erro" : "msgEmail";
+  redirect(`/representantes/lista/${id}?${chave}=${encodeURIComponent(`Código de senha nova: ${res.motivo}.`)}`);
+}
+
+export default async function Representante({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string; senha?: string; msgEmail?: string }> }) {
   const u = await exigir("representantes");
   const edita = pode(u.permissoes, "representantes", "editar");
   const id = Number((await params).id) || 0;
@@ -56,6 +69,7 @@ export default async function Representante({ params, searchParams }: { params: 
     lerAjustes(),
   ]);
   if (!r) notFound();
+  const emails = await db.repEmail.findMany({ where: { para: r.email }, orderBy: { criadoEm: "desc" }, take: 10 });
   // aviso de área repetida: só gestores para cima
   const areas = lerAreas(r.areas);
   const mesmaArea = veAvisoArea(u) && r.tipo === "rep" && areas.length
@@ -74,6 +88,7 @@ export default async function Representante({ params, searchParams }: { params: 
         <div className="acoes">{zap && <a className="btn sec peq" href={`https://wa.me/${zap.startsWith("55") ? zap : "55" + zap}`} target="_blank" rel="noreferrer">WhatsApp</a>}<Link className="btn sec peq" href="/representantes/lista">Voltar</Link></div>
       </div>
       {sp.ok && <div className="aviso ok">Salvo.</div>}
+      {sp.msgEmail && <div className="aviso ok">{sp.msgEmail}</div>}
       {mesmaArea.length > 0 && <div className="aviso alerta">⚠ <b>Outro representante atua na mesma área.</b>{r.status !== "ativo" && r.status !== "pendente" && " (este cadastro não está ativo, mas a área bate)"}<ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{mesmaArea.map((c) => <li key={c.id}><Link href={`/representantes/lista/${c.id}`}><b>{c.nome}</b></Link>{c.status === "pendente" ? " (esperando aprovação)" : ""} — {c.onde.join(", ")}</li>)}</ul></div>}
       {r.tipo === "rep" && areas.length === 0 && <div className="aviso alerta">Área de atuação não informada. Preencha em Cadastro e condições, lá embaixo, para o sistema avisar quando dois representantes atuam no mesmo lugar.</div>}
       {sp.erro && <div className="aviso erro">{sp.erro}</div>}
@@ -129,7 +144,21 @@ export default async function Representante({ params, searchParams }: { params: 
         {edita && <div className="acoes inteiro"><button className="btn">Salvar</button></div>}
       </form>
       <p className="suave">Cadastro em {dataHora(r.criadoEm)}{r.aprovadoEm ? ` · aprovado em ${dataHora(r.aprovadoEm)}` : ""}{r.siteId ? ` · veio da área antiga do site (id ${r.siteId})` : ""}</p>
-      {edita && <form action={novaSenha}><input type="hidden" name="id" value={r.id} /><button className="btn sec peq">Gerar senha temporária (esqueceu a senha)</button></form>}
+      {edita && (
+        <div className="acoes" style={{ flexWrap: "wrap" }}>
+          <form action={mandarCodigo}><input type="hidden" name="id" value={r.id} /><button className="btn sec peq">Mandar código de senha nova por e-mail</button></form>
+          <form action={novaSenha}><input type="hidden" name="id" value={r.id} /><button className="btn sec peq">Gerar senha temporária (esqueceu a senha)</button></form>
+        </div>
+      )}
+      <h2 style={{ marginTop: 24 }}>E-mails para {r.email}</h2>
+      {emails.length === 0 ? <p className="suave">Nenhum e-mail registrado ainda (o registro começou em 10/12/2026).</p> : (
+        <div className="card tabela"><table>
+          <thead><tr><th>Quando</th><th>Assunto</th><th>Resultado</th><th>Detalhe</th></tr></thead>
+          <tbody>{emails.map((e) => (
+            <tr key={e.id}><td>{dataHora(e.criadoEm)}</td><td>{e.assunto}</td><td><span className={`selo ${e.ok ? "ok" : "erro"}`}>{e.ok ? `Saiu (${e.via})` : "Não saiu"}</span></td><td className="suave">{e.detalhe ?? ""}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
     </>
   );
 }

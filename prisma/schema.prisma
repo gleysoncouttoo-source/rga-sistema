@@ -992,6 +992,20 @@ model Representante {
   comprovantes    RepComprovante[]
 }
 
+// Cada e-mail da Área do representante (e cada "Esqueci minha senha" que não gerou e-mail), para saber por que não chegou.
+model RepEmail {
+  id      Int      @id @default(autoincrement())
+  para    String // e-mail (como digitado, em minúsculas)
+  assunto String
+  ok      Boolean  @default(false)
+  via     String? // smtp, resend, site (PHP) ou null quando nem tentou
+  detalhe String? // erro do envio ou motivo de não ter mandado
+  criadoEm DateTime @default(now())
+
+  @@index([para])
+  @@index([criadoEm])
+}
+
 model RepSessao {
   id              String        @id
   representanteId Int

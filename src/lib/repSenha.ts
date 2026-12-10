@@ -3,19 +3,30 @@ import "server-only";
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { db } from "./db";
-import { enviarEmailRep, htmlEmail, escHtml } from "./repEmail";
+import { enviarEmailRep, enviarEmailRepDetalhe, registrarEmailRep, htmlEmail, escHtml } from "./repEmail";
 
 const MINUTOS = 30;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const igual = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 /** Só conta liberada recebe. Responde sempre igual para não revelar quem tem cadastro. */
+const ASSUNTO = "R.G.A · Criar senha nova";
+
 export async function pedirRedefinicao(emailDigitado: string, base: string): Promise<"ok" | "espera" | "falhou"> {
-  const email = emailDigitado.trim().toLowerCase();
+  return (await pedirRedefinicaoDetalhe(emailDigitado, base)).r;
+}
+
+export async function pedirRedefinicaoDetalhe(emailDigitado: string, base: string): Promise<{ r: "ok" | "espera" | "falhou"; motivo: string }> {
+  const email = emailDigitado.trim().toLowerCase().replace(/\s+/g, "");
   const r = await db.representante.findUnique({ where: { email } });
-  if (!r || r.status !== "ativo") return "ok";
+  const nao = async (motivo: string) => { await registrarEmailRep(email, ASSUNTO, false, null, motivo); return { r: "ok" as const, motivo }; };
+  if (!r) return nao("Não mandou: nenhum cadastro com este e-mail");
+  if (r.status !== "ativo") return nao(`Não mandou: conta ${r.status === "pendente" ? "esperando aprovação" : r.status}`);
   // no máximo 1 e-mail por minuto para a mesma conta
-  if (r.resetExpira && r.resetExpira.getTime() - (MINUTOS - 1) * 60_000 > Date.now()) return "espera";
+  if (r.resetExpira && r.resetExpira.getTime() - (MINUTOS - 1) * 60_000 > Date.now()) {
+    await registrarEmailRep(email, ASSUNTO, false, null, "Não mandou de novo: já tinha mandado há menos de 1 minuto");
+    return { r: "espera", motivo: "já tinha mandado há menos de 1 minuto" };
+  }
   const token = randomBytes(24).toString("hex");
   const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
   await db.representante.update({ where: { id: r.id }, data: { resetToken: sha(token), resetCodigo: sha(`${r.id}:${codigo}`), resetExpira: new Date(Date.now() + MINUTOS * 60_000), resetTentativas: 0 } });
@@ -26,8 +37,8 @@ export async function pedirRedefinicao(emailDigitado: string, base: string): Pro
     `Olá, ${escHtml(primeiro)}! Recebemos um pedido para criar uma senha nova para <b>${escHtml(email)}</b> na Área do representante R.G.A.`,
     `Toque no botão abaixo ou use o código <b style="font-size:20px;letter-spacing:3px">${codigo}</b>.`,
   ], { texto: "Criar senha nova", url: link }, `Vale por ${MINUTOS} minutos e só uma vez. Se não foi você que pediu, ignore este e-mail: sua senha continua a mesma.`);
-  const foi = await enviarEmailRep(email, "R.G.A · Criar senha nova", texto, html);
-  return foi ? "ok" : "falhou";
+  const foi = await enviarEmailRepDetalhe(email, ASSUNTO, texto, html);
+  return foi.ok ? { r: "ok", motivo: `Mandado (${foi.via})` } : { r: "falhou", motivo: foi.detalhe ?? "nenhum jeito de mandar configurado" };
 }
 
 /** Confere o link (token) ou o e-mail + código. Devolve o id do representante ou uma mensagem de erro. */
