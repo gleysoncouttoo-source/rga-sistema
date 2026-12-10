@@ -335,6 +335,7 @@ model PedidoVenda {
   // vendas de marketplace (Shopee): situação lá, comprador e valores do pedido
   canalStatus  String? // a_enviar, enviado, concluido, cancelado, devolvido
   comprador    String?
+  lojaShopee   String? // shop_id da loja da Shopee (a R.G.A tem mais de uma)
   valorPago    Float? // total pago pelo comprador (com frete)
   taxas        Float? // comissão + serviço + transação
   cliente      String
@@ -618,8 +619,8 @@ model RecordeVenda {
 
 // Ligação automática com a loja na Shopee (API oficial). Uma loja só (id = 1). As chaves do app ficam nas variáveis de ambiente.
 model ShopeeConexao {
-  id              Int       @id @default(1)
-  shopId          String
+  id              Int       @id @default(1) // 1 = primeira loja (Home_Ferragens); as outras recebem o próximo número
+  shopId          String    // uma linha por loja (procurar por shopId)
   nomeLoja        String?
   accessToken     String
   refreshToken    String

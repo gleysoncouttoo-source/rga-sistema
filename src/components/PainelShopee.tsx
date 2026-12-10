@@ -10,13 +10,13 @@ function Var({ atual, antes, texto }: { atual: number; antes: number; texto: str
 const n = (v: number | null) => (v == null ? "—" : num(v));
 const LINK = "https://seller.shopee.com.br/portal/sale/order";
 
-export default function PainelShopee({ p, loja, atualizar }: { p: Painel; loja: string; atualizar?: React.ReactNode }) {
+export default function PainelShopee({ p, loja, atualizar }: { p: Painel; loja: React.ReactNode; atualizar?: React.ReactNode }) {
   const devol = p.cancelamentos == null && p.devolucoes == null ? null : (p.cancelamentos ?? 0) + (p.devolucoes ?? 0);
   const ticket = (x: { vendas: number; pedidos: number }) => (x.pedidos ? brl(x.vendas / x.pedidos, 2) : "—");
   return (
     <>
       <div className="topo" style={{ marginBottom: 8 }}>
-        <h2 style={{ margin: 0 }}>Loja {loja}</h2>
+        <h2 style={{ margin: 0 }}>{loja}</h2>
         <div className="acoes"><span className="suave">Atualizado em {dataHora(new Date(p.em))}</span>{atualizar}</div>
       </div>
 

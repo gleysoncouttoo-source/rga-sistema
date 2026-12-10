@@ -6,7 +6,7 @@ import { configShopee, sincronizar } from "@/lib/shopeeApi";
 
 export async function sincronizarSeAntigo() {
   if (!configShopee()) return;
-  const con = await db.shopeeConexao.findUnique({ where: { id: 1 }, select: { ultimaSync: true } });
-  if (!con || (con.ultimaSync && Date.now() - con.ultimaSync.getTime() < 10 * 60_000)) return;
+  const cons = await db.shopeeConexao.findMany({ select: { ultimaSync: true } });
+  if (!cons.length || cons.every((c) => c.ultimaSync && Date.now() - c.ultimaSync.getTime() < 10 * 60_000)) return;
   after(() => sincronizar().catch(() => undefined));
 }

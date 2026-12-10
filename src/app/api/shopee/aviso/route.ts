@@ -10,10 +10,10 @@ export async function POST(req: Request) {
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? u.host;
   const endereco = process.env.SHOPEE_AVISO_URL || `${proto}://${host}${u.pathname}`;
   if (!avisoValido(endereco, corpo, req.headers.get("authorization"))) return new Response("assinatura inválida", { status: 401 });
-  let j: { code?: number; data?: { ordersn?: string; order_sn?: string } } = {};
+  let j: { code?: number; shop_id?: number; data?: { ordersn?: string; order_sn?: string } } = {};
   try { j = JSON.parse(corpo || "{}"); } catch { /* teste de endereço da Shopee vem vazio */ }
   const sn = j.data?.ordersn ?? j.data?.order_sn;
-  if (j.code === 3 && sn) after(() => sincronizarPedido(sn).catch(() => undefined));
+  if (j.code === 3 && sn) after(() => sincronizarPedido(sn, j.shop_id ? String(j.shop_id) : undefined).catch(() => undefined));
   // a Shopee só quer um 200 rápido, sem corpo
   return new Response(null, { status: 200 });
 }

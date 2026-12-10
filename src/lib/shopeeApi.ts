@@ -44,29 +44,39 @@ export async function chamar<T>(metodo: "GET" | "POST", path: string, params: Re
 
 type Tokens = { access_token: string; refresh_token: string; expire_in: number };
 
-/** Troca o código recebido na volta da autorização pelos tokens e guarda a ligação. */
+/** Troca o código recebido na volta da autorização pelos tokens e guarda a ligação (uma por loja). */
 export async function conectarLoja(code: string, shopId: string, usuario: string) {
   const c = cfg();
   const t = await chamar<Tokens>("POST", "/api/v2/auth/token/get", {}, undefined, { code, shop_id: Number(shopId), partner_id: c.partnerId });
   const dados = { shopId, accessToken: t.access_token, refreshToken: t.refresh_token, expiraEm: new Date(Date.now() + (t.expire_in - 300) * 1000), conectadoPor: usuario, conectadoEm: new Date(), erro: null };
-  await db.shopeeConexao.upsert({ where: { id: 1 }, create: { id: 1, ...dados }, update: dados });
+  const ja = await db.shopeeConexao.findFirst({ where: { shopId } });
+  let id = ja?.id;
+  if (id) await db.shopeeConexao.update({ where: { id }, data: dados });
+  else {
+    const max = await db.shopeeConexao.aggregate({ _max: { id: true } });
+    id = (max._max.id ?? 0) + 1;
+    await db.shopeeConexao.create({ data: { id, ...dados } });
+  }
   try {
     const info = await chamar<{ shop_name?: string; response?: { shop_name?: string } }>("GET", "/api/v2/shop/get_shop_info", {}, { shopId, token: t.access_token });
     const nome = info.shop_name ?? info.response?.shop_name;
-    if (nome) await db.shopeeConexao.update({ where: { id: 1 }, data: { nomeLoja: nome } });
+    if (nome) await db.shopeeConexao.update({ where: { id }, data: { nomeLoja: nome } });
   } catch { /* nome da loja é só enfeite */ }
   await db.auditoria.create({ data: { usuario, acao: "conectou a loja da Shopee", detalhe: `shop_id ${shopId}` } });
 }
 
-/** Token válido (renova sozinho quando faltam menos de 5 minutos). */
-export async function loja() {
-  const con = await db.shopeeConexao.findUnique({ where: { id: 1 } });
+/** Lojas conectadas (a primeira é a Home_Ferragens). */
+export const lojasConectadas = () => db.shopeeConexao.findMany({ orderBy: { id: "asc" } });
+
+/** Token válido da loja (renova sozinho quando faltam menos de 5 minutos). Sem shopId = primeira loja conectada. */
+export async function loja(shopId?: string) {
+  const con = shopId ? await db.shopeeConexao.findFirst({ where: { shopId } }) : await db.shopeeConexao.findFirst({ orderBy: { id: "asc" } });
   if (!con) throw new Error("Loja da Shopee não conectada.");
   if (con.expiraEm.getTime() > Date.now()) return { shopId: con.shopId, token: con.accessToken, con };
   const c = cfg();
   const t = await chamar<Tokens>("POST", "/api/v2/auth/access_token/get", {}, undefined, { refresh_token: con.refreshToken, shop_id: Number(con.shopId), partner_id: c.partnerId });
   const novo = await db.shopeeConexao.update({
-    where: { id: 1 }, data: { accessToken: t.access_token, refreshToken: t.refresh_token, expiraEm: new Date(Date.now() + (t.expire_in - 300) * 1000) },
+    where: { id: con.id }, data: { accessToken: t.access_token, refreshToken: t.refresh_token, expiraEm: new Date(Date.now() + (t.expire_in - 300) * 1000) },
   });
   return { shopId: novo.shopId, token: novo.accessToken, con: novo };
 }
@@ -144,20 +154,24 @@ async function guardarSemProduto(ps: PedidoShopee[]) {
 async function aplicar(l: { shopId: string; token: string }, sns: string[], baixar: boolean) {
   const ds = await detalhes(l, sns);
   const { r, semProduto } = await aplicarPedidos(ds.map(converter), "Shopee", { baixarEnviados: baixar });
+  await db.pedidoVenda.updateMany({ where: { origem: "shopee", numero: { in: sns }, lojaShopee: null }, data: { lojaShopee: l.shopId } });
   await guardarSemProduto(semProduto);
   await buscarTaxas(l, sns);
   return r;
 }
 
-let rodando: Promise<ResultadoImportacao> | null = null;
+const rodando = new Map<string, Promise<ResultadoImportacao>>();
+const zero = (): ResultadoImportacao => ({ novos: 0, abertos: 0, atualizados: 0, cancelados: 0, ignorados: 0, semVinculo: 0, baixas: 0 });
 
-/** Confere os pedidos alterados desde a última vez (na 1ª vez, os últimos 15 dias). Pode ser chamada a qualquer hora. */
-export function sincronizar(): Promise<ResultadoImportacao> {
-  rodando ??= (async () => {
-    const l = await loja();
+/** Confere os pedidos alterados desde a última vez (na 1ª vez, os últimos 15 dias) de uma loja. */
+function sincronizarLoja(shopId: string): Promise<ResultadoImportacao> {
+  const ja = rodando.get(shopId);
+  if (ja) return ja;
+  const p = (async () => {
+    const l = await loja(shopId);
     const ate = agora();
     let de = l.con.ultimaSync ? Math.floor(l.con.ultimaSync.getTime() / 1000) - 600 : ate - 15 * 86400;
-    const total: ResultadoImportacao = { novos: 0, abertos: 0, atualizados: 0, cancelados: 0, ignorados: 0, semVinculo: 0, baixas: 0 };
+    const total = zero();
     try {
       while (de < ate) {
         const fim = Math.min(ate, de + 15 * 86400 - 60); // a Shopee aceita no máximo 15 dias por consulta
@@ -177,19 +191,35 @@ export function sincronizar(): Promise<ResultadoImportacao> {
         }
         de = fim;
       }
-      await db.shopeeConexao.update({ where: { id: 1 }, data: { ultimaSync: new Date(ate * 1000), ultimoResultado: JSON.stringify(total), erro: null } });
+      await db.shopeeConexao.update({ where: { id: l.con.id }, data: { ultimaSync: new Date(ate * 1000), ultimoResultado: JSON.stringify(total), erro: null } });
       return total;
     } catch (e) {
-      await db.shopeeConexao.update({ where: { id: 1 }, data: { erro: e instanceof Error ? e.message : String(e) } });
+      await db.shopeeConexao.update({ where: { id: l.con.id }, data: { erro: e instanceof Error ? e.message : String(e) } });
       throw e;
     }
-  })().finally(() => { rodando = null; });
-  return rodando;
+  })().finally(() => { rodando.delete(shopId); });
+  rodando.set(shopId, p);
+  return p;
 }
 
-/** Atualiza um pedido só (aviso instantâneo da Shopee). */
-export async function sincronizarPedido(orderSn: string) {
-  const l = await loja();
+/** Confere uma loja ou, sem shopId, todas as lojas conectadas (somando o resultado). */
+export async function sincronizar(shopId?: string): Promise<ResultadoImportacao> {
+  if (shopId) return sincronizarLoja(shopId);
+  const total = zero();
+  const erros: string[] = [];
+  for (const c of await lojasConectadas()) {
+    try {
+      const r = await sincronizarLoja(c.shopId);
+      for (const k of Object.keys(total) as (keyof ResultadoImportacao)[]) total[k] += r[k];
+    } catch (e) { erros.push(`${c.nomeLoja ?? c.shopId}: ${e instanceof Error ? e.message : e}`); }
+  }
+  if (erros.length) throw new Error(erros.join(" · "));
+  return total;
+}
+
+/** Atualiza um pedido só (aviso instantâneo da Shopee, que diz de qual loja é). */
+export async function sincronizarPedido(orderSn: string, shopId?: string) {
+  const l = await loja(shopId);
   return aplicar(l, [orderSn], l.con.baixarEnviados);
 }
 

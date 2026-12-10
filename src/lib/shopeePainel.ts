@@ -3,7 +3,7 @@
 // Visitantes, cliques no produto e taxa de conversão NÃO existem na API aberta da Shopee.
 import "server-only";
 import { db } from "@/lib/db";
-import { chamar, configShopee, loja } from "@/lib/shopeeApi";
+import { chamar, configShopee, loja, lojasConectadas } from "@/lib/shopeeApi";
 
 export type Numeros = { vendas: number; pedidos: number };
 export type Painel = {
@@ -100,8 +100,8 @@ async function ads(l: Loja, hoje: number, semana: number) {
   return { saldo, hoje: soma((k) => k === kHoje), ontem: soma((k) => k === kOntem), semana: soma((k) => naSemana.has(k)) };
 }
 
-async function puxar(): Promise<Painel> {
-  const l = await loja();
+async function puxar(shopId: string): Promise<Painel> {
+  const l = await loja(shopId);
   const erros: string[] = [];
   const tenta = async <T,>(nome: string, f: () => Promise<T>): Promise<T | null> => {
     try { return await f(); } catch (e) { erros.push(`${nome}: ${e instanceof Error ? e.message : e}`); return null; }
@@ -127,19 +127,53 @@ async function puxar(): Promise<Painel> {
   };
 }
 
-/** Painel guardado (até 15 min) ou puxado de novo. null = loja não conectada. */
-export async function painelShopee(forcar = false): Promise<Painel | null> {
-  if (!configShopee()) return null;
-  const con = await db.shopeeConexao.findUnique({ where: { id: 1 }, select: { id: true } });
-  if (!con) return null;
-  const guardado = await db.configuracao.findUnique({ where: { chave: CHAVE } });
+/** Painel de uma loja, guardado até 15 min (ou puxado de novo). */
+async function painelLoja(shopId: string, forcar: boolean): Promise<Painel> {
+  const chave = `${CHAVE}:${shopId}`;
+  const guardado = await db.configuracao.findUnique({ where: { chave } });
   if (guardado && !forcar) {
     try {
       const p = JSON.parse(guardado.valor) as Painel;
       if (Date.now() - new Date(p.em).getTime() < VALIDADE) return p;
     } catch { /* refaz */ }
   }
-  const p = await puxar();
-  await db.configuracao.upsert({ where: { chave: CHAVE }, update: { valor: JSON.stringify(p) }, create: { chave: CHAVE, valor: JSON.stringify(p) } });
+  const p = await puxar(shopId);
+  await db.configuracao.upsert({ where: { chave }, update: { valor: JSON.stringify(p) }, create: { chave, valor: JSON.stringify(p) } });
   return p;
+}
+
+const somaN = (a: Numeros, b: Numeros): Numeros => ({ vendas: a.vendas + b.vendas, pedidos: a.pedidos + b.pedidos });
+const somaNul = (a: number | null, b: number | null) => (a == null && b == null ? null : (a ?? 0) + (b ?? 0));
+const somaAds = (a: AdsDia, b: AdsDia): AdsDia => { const gasto = a.gasto + b.gasto, vendas = a.vendas + b.vendas; return { gasto, vendas, roas: gasto > 0 ? vendas / gasto : null }; };
+
+/** Soma os painéis de várias lojas (opção "Todas as lojas"). */
+export function somarPaineis(ps: Painel[]): Painel {
+  return ps.reduce((a, b) => ({
+    em: a.em < b.em ? a.em : b.em,
+    aProcessar: somaNul(a.aProcessar, b.aProcessar), processados: somaNul(a.processados, b.processados),
+    cancelamentos: somaNul(a.cancelamentos, b.cancelamentos), devolucoes: somaNul(a.devolucoes, b.devolucoes),
+    hoje: somaN(a.hoje, b.hoje), ontem: somaN(a.ontem, b.ontem), semana: somaN(a.semana, b.semana), semanaPassada: somaN(a.semanaPassada, b.semanaPassada),
+    ads: !a.ads ? b.ads : !b.ads ? a.ads : { saldo: somaNul(a.ads.saldo, b.ads.saldo), hoje: somaAds(a.ads.hoje, b.ads.hoje), ontem: somaAds(a.ads.ontem, b.ads.ontem), semana: somaAds(a.ads.semana, b.ads.semana) },
+    erros: [...a.erros, ...b.erros],
+  }));
+}
+
+/**
+ * Painel de uma loja (shopId) ou de todas somadas ("todas"). null = nenhuma loja conectada.
+ * Uma loja que falhar inteira entra só como erro, sem derrubar as outras.
+ */
+export async function painelShopee(qual: string = "todas", forcar = false): Promise<Painel | null> {
+  if (!configShopee()) return null;
+  const lojas = await lojasConectadas();
+  const alvo = qual === "todas" ? lojas : lojas.filter((l) => l.shopId === qual);
+  if (!alvo.length) return null;
+  const ps = await Promise.all(alvo.map(async (l) => {
+    try { return await painelLoja(l.shopId, forcar); } catch (e) {
+      const vazio: Numeros = { vendas: 0, pedidos: 0 };
+      return { em: new Date().toISOString(), aProcessar: null, processados: null, cancelamentos: null, devolucoes: null, hoje: vazio, ontem: vazio, semana: vazio, semanaPassada: vazio, ads: null,
+        erros: [`${l.nomeLoja ?? l.shopId}: ${e instanceof Error ? e.message : e}`] } as Painel;
+    }
+  }));
+  if (alvo.length > 1) for (const [i, p] of ps.entries()) p.erros = p.erros.map((e) => (e.startsWith(alvo[i].nomeLoja ?? alvo[i].shopId) ? e : `${alvo[i].nomeLoja ?? alvo[i].shopId} · ${e}`));
+  return somarPaineis(ps);
 }

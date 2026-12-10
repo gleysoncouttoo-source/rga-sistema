@@ -9,7 +9,8 @@ import { lerPedidosShopee } from "@/lib/shopee";
 import { dataDia, dataHora, num } from "@/lib/formato";
 import AbasVendas from "@/components/AbasVendas";
 import { headers } from "next/headers";
-import { configShopee, urlAutorizacao, sincronizar } from "@/lib/shopeeApi";
+import { configShopee, urlAutorizacao, sincronizar, lojasConectadas } from "@/lib/shopeeApi";
+import IrPara from "@/components/IrPara";
 import { sincronizarSeAntigo } from "@/lib/shopeeAuto";
 import { painelShopee, type Painel } from "@/lib/shopeePainel";
 import { previsaoSemana } from "@/lib/previsaoSemana";
@@ -24,20 +25,24 @@ async function conexao(form: FormData) {
   "use server";
   const u = await exigir("vendas", "editar");
   const a = String(form.get("a"));
+  const shop = String(form.get("loja") ?? "");
   if (a === "conectar") redirect(urlAutorizacao(`${await origem()}/api/shopee/retorno`));
   if (a === "sincronizar") {
     let msg = "";
-    try { const r = await sincronizar(); msg = "ok=" + encodeURIComponent(`Conferido: ${r.novos + r.abertos} pedido(s) novo(s), ${r.atualizados + r.cancelados} atualizado(s)${r.semVinculo ? `, ${r.semVinculo} com anúncio sem produto` : ""}.`); }
+    try { const r = await sincronizar(shop || undefined); msg = "ok=" + encodeURIComponent(`Conferido: ${r.novos + r.abertos} pedido(s) novo(s), ${r.atualizados + r.cancelados} atualizado(s)${r.semVinculo ? `, ${r.semVinculo} com anúncio sem produto` : ""}.`); }
     catch (e) { msg = "erro=" + encodeURIComponent(e instanceof Error ? e.message : String(e)); }
     redirect("/vendas/shopee?" + msg);
   }
   if (a === "painel") {
-    try { await painelShopee(true); } catch (e) { redirect("/vendas/shopee?erro=" + encodeURIComponent(e instanceof Error ? e.message : String(e))); }
+    try { await painelShopee(shop || "todas", true); } catch (e) { redirect("/vendas/shopee?erro=" + encodeURIComponent(e instanceof Error ? e.message : String(e))); }
+    redirect(`/vendas/shopee?loja=${shop || "todas"}`);
   }
-  if (a === "baixar") await db.shopeeConexao.update({ where: { id: 1 }, data: { baixarEnviados: form.get("valor") === "1" } });
-  if (a === "desconectar") {
-    await db.shopeeConexao.delete({ where: { id: 1 } });
-    await auditar(u.nome, "desconectou a loja da Shopee");
+  if (a === "baixar" && shop) await db.shopeeConexao.updateMany({ where: { shopId: shop }, data: { baixarEnviados: form.get("valor") === "1" } });
+  if (a === "desconectar" && shop) {
+    const c = await db.shopeeConexao.findFirst({ where: { shopId: shop } });
+    if (c) await db.shopeeConexao.delete({ where: { id: c.id } });
+    await db.configuracao.deleteMany({ where: { chave: `shopeePainel:${shop}` } });
+    await auditar(u.nome, "desconectou a loja da Shopee", c?.nomeLoja ?? shop);
   }
   revalidatePath("/vendas/shopee");
 }
@@ -69,20 +74,23 @@ async function desligar(form: FormData) {
   revalidatePath("/vendas/shopee");
 }
 
-export default async function Shopee({ searchParams }: { searchParams: Promise<{ erro?: string; ok?: string; conectado?: string }> }) {
+export default async function Shopee({ searchParams }: { searchParams: Promise<{ erro?: string; ok?: string; conectado?: string; loja?: string }> }) {
   const u = await exigir("vendas");
-  const { erro, ok, conectado } = await searchParams;
+  const { erro, ok, conectado, loja: lojaSel } = await searchParams;
   await sincronizarSeAntigo();
   const cfgApi = configShopee();
   const podeEditar = pode(u.permissoes, "vendas", "editar");
-  const [con, imps, anuncios, abertos] = await Promise.all([
-    db.shopeeConexao.findUnique({ where: { id: 1 } }),
+  const [lojas, imps, anuncios, abertos] = await Promise.all([
+    lojasConectadas(),
     db.importacaoVenda.findMany({ where: { canal: "shopee" }, orderBy: { criadoEm: "desc" }, take: 15 }),
     db.anuncioCanal.findMany({ where: { canal: "shopee" }, include: { item: true }, orderBy: { chave: "asc" } }),
     db.pedidoVenda.count({ where: { origem: "shopee", status: "aberto" } }),
   ]);
+  const con = lojas[0] ?? null;
+  const qual = lojas.some((l) => l.shopId === lojaSel) ? lojaSel! : lojas.length > 1 ? "todas" : (con?.shopId ?? "todas");
+  const nomeLoja = (l: { nomeLoja: string | null; shopId: string }) => l.nomeLoja ?? `Loja ${l.shopId}`;
   let painel: Painel | null = null, erroPainel = "";
-  if (con) { try { painel = await painelShopee(); } catch (e) { erroPainel = e instanceof Error ? e.message : String(e); } }
+  if (con) { try { painel = await painelShopee(qual); } catch (e) { erroPainel = e instanceof Error ? e.message : String(e); } }
   const prev = con ? await previsaoSemana() : null;
   const daShopee = prev?.vendidos.filter((v) => v.shopee > 0) ?? [];
   return (
@@ -96,8 +104,11 @@ export default async function Shopee({ searchParams }: { searchParams: Promise<{
       {con && (
         <div className="card">
           {painel ? (
-            <PainelShopee p={painel} loja={con.nomeLoja ?? con.shopId}
-              atualizar={<form action={conexao}><input type="hidden" name="a" value="painel" /><button className="btn sec peq">Atualizar</button></form>} />
+            <PainelShopee p={painel}
+              loja={lojas.length > 1
+                ? <IrPara valor={`/vendas/shopee?loja=${qual}`} opcoes={[{ href: "/vendas/shopee?loja=todas", nome: "Todas as lojas (somadas)" }, ...lojas.map((l) => ({ href: `/vendas/shopee?loja=${l.shopId}`, nome: nomeLoja(l) }))]} />
+                : `Loja ${nomeLoja(con)}`}
+              atualizar={<form action={conexao}><input type="hidden" name="a" value="painel" /><input type="hidden" name="loja" value={qual === "todas" ? "" : qual} /><button className="btn sec peq">Atualizar</button></form>} />
           ) : <div className="aviso erro">Não consegui puxar os números da loja: {erroPainel || "tente de novo em instantes."}</div>}
         </div>
       )}
@@ -126,27 +137,38 @@ export default async function Shopee({ searchParams }: { searchParams: Promise<{
       <div className="card">
         <div className="topo" style={{ marginBottom: 6 }}>
           <h2 style={{ margin: 0 }}>Ligação automática</h2>
-          {con ? <span className="selo ok">Conectada{con.nomeLoja ? ` · ${con.nomeLoja}` : ""}</span> : <span className="selo">Desligada</span>}
+          {lojas.length ? <span className="selo ok">{lojas.length === 1 ? "1 loja conectada" : `${lojas.length} lojas conectadas`}</span> : <span className="selo">Desligada</span>}
         </div>
         {!cfgApi ? (
           <p className="suave" style={{ marginBottom: 0 }}>Falta o cadastro do app na Shopee Open Platform. Quando a Shopee aprovar, coloque o <b>Partner ID</b> e a <b>Partner Key</b> nas configurações do sistema (SHOPEE_PARTNER_ID e SHOPEE_PARTNER_KEY) e o botão <b>Conectar loja</b> aparece aqui. Enquanto isso, use a planilha abaixo.</p>
-        ) : !con ? (
-          <>
-            <p className="suave">Clique, entre com a conta da loja na Shopee e autorize. Depois disso todo pedido novo e toda mudança de situação (enviado, concluído, cancelado) entra sozinho, com as taxas da Shopee.{cfgApi.ambiente === "teste" && <b> Ambiente de teste da Shopee.</b>}</p>
-            {podeEditar && <form action={conexao}><input type="hidden" name="a" value="conectar" /><button className="btn">Conectar loja da Shopee</button></form>}
-          </>
         ) : (
           <>
-            <p className="suave">Loja {con.shopId} conectada por {con.conectadoPor} em {dataHora(con.conectadoEm)}. A Shopee avisa o sistema na hora de cada pedido; além disso o sistema confere tudo uma vez por dia e sempre que alguém abre Vendas.
-              {" "}Última conferência: <b>{con.ultimaSync ? dataHora(con.ultimaSync) : "ainda não"}</b>.</p>
-            {con.erro && <div className="aviso erro">Última tentativa falhou: {con.erro}</div>}
-            {podeEditar && (
-              <div className="acoes" style={{ flexWrap: "wrap" }}>
-                <form action={conexao}><input type="hidden" name="a" value="sincronizar" /><button className="btn">Conferir agora</button></form>
-                <form action={conexao}><input type="hidden" name="a" value="baixar" /><input type="hidden" name="valor" value={con.baixarEnviados ? "0" : "1"} />
-                  <button className="btn sec">{con.baixarEnviados ? "✓ Dá baixa no estoque ao enviar" : "Não dá baixa no estoque ao enviar"}</button></form>
-                <form action={conexao}><input type="hidden" name="a" value="desconectar" /><button className="btn sec">Desconectar</button></form>
+            {lojas.length === 0 && <p className="suave">Clique, entre com a conta da loja na Shopee e autorize. Depois disso todo pedido novo e toda mudança de situação (enviado, concluído, cancelado) entra sozinho, com as taxas da Shopee.{cfgApi.ambiente === "teste" && <b> Ambiente de teste da Shopee.</b>}</p>}
+            {lojas.length > 0 && <p className="suave">A Shopee avisa o sistema na hora de cada pedido; além disso o sistema confere tudo uma vez por dia e sempre que alguém abre Vendas.</p>}
+            {lojas.map((l) => (
+              <div key={l.shopId} style={{ borderTop: "1px solid var(--linha)", padding: "12px 0" }}>
+                <div className="topo" style={{ marginBottom: 4 }}>
+                  <b>{nomeLoja(l)}</b>
+                  <span className="suave">Última conferência: <b>{l.ultimaSync ? dataHora(l.ultimaSync) : "ainda não"}</b></span>
+                </div>
+                <div className="suave" style={{ marginBottom: 8 }}>Loja {l.shopId} conectada por {l.conectadoPor} em {dataHora(l.conectadoEm)}.</div>
+                {l.erro && <div className="aviso erro">Última tentativa falhou: {l.erro}</div>}
+                {podeEditar && (
+                  <div className="acoes" style={{ flexWrap: "wrap" }}>
+                    <form action={conexao}><input type="hidden" name="a" value="sincronizar" /><input type="hidden" name="loja" value={l.shopId} /><button className="btn">Conferir agora</button></form>
+                    <form action={conexao}><input type="hidden" name="a" value="baixar" /><input type="hidden" name="loja" value={l.shopId} /><input type="hidden" name="valor" value={l.baixarEnviados ? "0" : "1"} />
+                      <button className="btn sec">{l.baixarEnviados ? "✓ Dá baixa no estoque ao enviar" : "Não dá baixa no estoque ao enviar"}</button></form>
+                    <form action={conexao}><input type="hidden" name="a" value="desconectar" /><input type="hidden" name="loja" value={l.shopId} /><button className="btn sec">Desconectar</button></form>
+                  </div>
+                )}
               </div>
+            ))}
+            {podeEditar && (
+              <form action={conexao} style={{ borderTop: lojas.length ? "1px solid var(--linha)" : undefined, paddingTop: lojas.length ? 12 : 0 }}>
+                <input type="hidden" name="a" value="conectar" />
+                <button className={lojas.length ? "btn sec" : "btn"}>{lojas.length ? "+ Conectar outra loja da Shopee" : "Conectar loja da Shopee"}</button>
+                {lojas.length > 0 && <span className="suave" style={{ marginLeft: 10 }}>Na tela da Shopee, entre com a conta da outra loja (ex.: Ferrax) e autorize.</span>}
+              </form>
             )}
           </>
         )}

@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   const segredo = process.env.CRON_SECRET;
   if (!segredo || req.headers.get("authorization") !== `Bearer ${segredo}`) return NextResponse.json({ erro: "não autorizado" }, { status: 401 });
   const ponto = secullumLigado() ? await sincronizarPonto(7) : null;
-  if (!configShopee() || !(await db.shopeeConexao.findUnique({ where: { id: 1 } }))) return NextResponse.json({ ok: true, conectado: false, ponto });
+  if (!configShopee() || !(await db.shopeeConexao.count())) return NextResponse.json({ ok: true, conectado: false, ponto });
   try {
     return NextResponse.json({ ok: true, ...(await sincronizar()), ponto });
   } catch (e) {
