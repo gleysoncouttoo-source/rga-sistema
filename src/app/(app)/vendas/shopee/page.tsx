@@ -10,7 +10,6 @@ import { dataDia, dataHora, num } from "@/lib/formato";
 import AbasVendas from "@/components/AbasVendas";
 import { headers } from "next/headers";
 import { configShopee, urlAutorizacao, sincronizar, lojasConectadas } from "@/lib/shopeeApi";
-import IrPara from "@/components/IrPara";
 import { sincronizarSeAntigo } from "@/lib/shopeeAuto";
 import { painelShopee, type Painel } from "@/lib/shopeePainel";
 import { previsaoSemana } from "@/lib/previsaoSemana";
@@ -35,7 +34,7 @@ async function conexao(form: FormData) {
   }
   if (a === "painel") {
     try { await painelShopee(shop || "todas", true); } catch (e) { redirect("/vendas/shopee?erro=" + encodeURIComponent(e instanceof Error ? e.message : String(e))); }
-    redirect(`/vendas/shopee?loja=${shop || "todas"}`);
+    redirect("/vendas/shopee");
   }
   if (a === "baixar" && shop) await db.shopeeConexao.updateMany({ where: { shopId: shop }, data: { baixarEnviados: form.get("valor") === "1" } });
   if (a === "desconectar" && shop) {
@@ -76,7 +75,7 @@ async function desligar(form: FormData) {
 
 export default async function Shopee({ searchParams }: { searchParams: Promise<{ erro?: string; ok?: string; conectado?: string; loja?: string }> }) {
   const u = await exigir("vendas");
-  const { erro, ok, conectado, loja: lojaSel } = await searchParams;
+  const { erro, ok, conectado } = await searchParams;
   await sincronizarSeAntigo();
   const cfgApi = configShopee();
   const podeEditar = pode(u.permissoes, "vendas", "editar");
@@ -87,10 +86,22 @@ export default async function Shopee({ searchParams }: { searchParams: Promise<{
     db.pedidoVenda.count({ where: { origem: "shopee", status: "aberto" } }),
   ]);
   const con = lojas[0] ?? null;
-  const qual = lojas.some((l) => l.shopId === lojaSel) ? lojaSel! : lojas.length > 1 ? "todas" : (con?.shopId ?? "todas");
   const nomeLoja = (l: { nomeLoja: string | null; shopId: string }) => l.nomeLoja ?? `Loja ${l.shopId}`;
-  let painel: Painel | null = null, erroPainel = "";
-  if (con) { try { painel = await painelShopee(qual); } catch (e) { erroPainel = e instanceof Error ? e.message : String(e); } }
+  // Com mais de uma loja: painel geral (soma) + um painel de cada loja, tudo na mesma tela.
+  const blocos: { chave: string; titulo: string; loja: string; p: Painel | null; erro: string }[] = [];
+  if (con) {
+    const alvos = lojas.length > 1
+      ? [{ chave: "todas", titulo: "Todas as lojas (somadas)", loja: "" }, ...lojas.map((l) => ({ chave: l.shopId, titulo: nomeLoja(l), loja: l.shopId }))]
+      : [{ chave: con.shopId, titulo: `Loja ${nomeLoja(con)}`, loja: con.shopId }];
+    // Lojas primeiro (preenchem o cache de 15 min) e depois a soma, que reaproveita esse cache.
+    const lojaA = alvos.filter((a) => a.chave !== "todas"), somaA = alvos.filter((a) => a.chave === "todas");
+    const pega = async (a: (typeof alvos)[number]) => {
+      try { return { ...a, p: await painelShopee(a.chave), erro: "" }; } catch (e) { return { ...a, p: null, erro: e instanceof Error ? e.message : String(e) }; }
+    };
+    const porLoja = await Promise.all(lojaA.map(pega));
+    const soma = await Promise.all(somaA.map(pega));
+    blocos.push(...soma, ...porLoja);
+  }
   const prev = con ? await previsaoSemana() : null;
   const daShopee = prev?.vendidos.filter((v) => v.shopee > 0) ?? [];
   return (
@@ -101,17 +112,14 @@ export default async function Shopee({ searchParams }: { searchParams: Promise<{
       {ok && <div className="aviso ok">{ok}</div>}
       {conectado && <div className="aviso ok">Loja conectada! Os pedidos dos últimos 15 dias estão sendo puxados agora; daqui em diante cada pedido novo ou mudança de situação entra sozinho.</div>}
 
-      {con && (
-        <div className="card">
-          {painel ? (
-            <PainelShopee p={painel}
-              loja={lojas.length > 1
-                ? <IrPara valor={`/vendas/shopee?loja=${qual}`} opcoes={[{ href: "/vendas/shopee?loja=todas", nome: "Todas as lojas (somadas)" }, ...lojas.map((l) => ({ href: `/vendas/shopee?loja=${l.shopId}`, nome: nomeLoja(l) }))]} />
-                : `Loja ${nomeLoja(con)}`}
-              atualizar={<form action={conexao}><input type="hidden" name="a" value="painel" /><input type="hidden" name="loja" value={qual === "todas" ? "" : qual} /><button className="btn sec peq">Atualizar</button></form>} />
-          ) : <div className="aviso erro">Não consegui puxar os números da loja: {erroPainel || "tente de novo em instantes."}</div>}
+      {blocos.map((b) => (
+        <div className="card" key={b.chave} style={b.chave === "todas" ? { borderTop: "4px solid var(--acento)" } : undefined}>
+          {b.p ? (
+            <PainelShopee p={b.p} loja={b.titulo} nota={b.chave === "todas" || blocos.length === 1}
+              atualizar={<form action={conexao}><input type="hidden" name="a" value="painel" /><input type="hidden" name="loja" value={b.loja} /><button className="btn sec peq">Atualizar</button></form>} />
+          ) : <div className="aviso erro">{b.titulo}: não consegui puxar os números ({b.erro || "tente de novo em instantes."})</div>}
         </div>
-      )}
+      ))}
 
       {prev && (
         <div className="card">
