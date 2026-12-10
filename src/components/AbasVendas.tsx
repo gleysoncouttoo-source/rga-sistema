@@ -1,10 +1,10 @@
 type Aba = "pedidos" | "metricas" | "anuncios" | "shopee" | "oferta-relampago" | "precos-site";
 const ABAS: [Aba, string, string][] = [
+  ["shopee", "Shopee", "/vendas/shopee"],
+  ["oferta-relampago", "Oferta relâmpago", "/vendas/oferta-relampago"],
   ["pedidos", "Pedidos de venda", "/vendas"],
   ["metricas", "Métricas e recordes", "/vendas/metricas"],
   ["anuncios", "Lucro por anúncio", "/vendas/anuncios"],
-  ["shopee", "Shopee", "/vendas/shopee"],
-  ["oferta-relampago", "Oferta relâmpago", "/vendas/oferta-relampago"],
   ["precos-site", "Preços do site", "/vendas/precos-site"],
 ];
 export default function AbasVendas({ ativo }: { ativo: Aba }) {
