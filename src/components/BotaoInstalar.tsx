@@ -26,6 +26,7 @@ export default function BotaoInstalar() {
 
     const pegar = (e: Event) => {
       e.preventDefault();
+      (window as unknown as { __rgaInstalar?: Event }).__rgaInstalar = e; // a área do representante também usa
       setEvento(e as EventoInstalar);
     };
     const pronto = () => {
@@ -40,7 +41,9 @@ export default function BotaoInstalar() {
     };
   }, []);
 
-  const mostrar = !instalado && !fechado && (evento !== null || sistema !== "outro");
+  // na área do representante o convite fica dentro da tela (Catálogo e Minha conta)
+  const naRep = typeof window !== "undefined" && (location.pathname === "/rep" || location.pathname.startsWith("/rep/"));
+  const mostrar = !naRep && !instalado && !fechado && (evento !== null || sistema !== "outro");
 
   useEffect(() => {
     document.body.classList.toggle("com-instalar", mostrar);
