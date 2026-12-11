@@ -20,18 +20,21 @@ async function baixar(url: string): Promise<Buffer | null> {
   } catch { return null; } finally { clearTimeout(t); }
 }
 
-export async function fotoParaPdf(url: string): Promise<Uint8Array | null> {
-  if (guardadas.has(url)) return guardadas.get(url)!;
-  const menor = /\/img\/produtos\/(?!600\/)/.test(url) ? url.replace("/img/produtos/", "/img/produtos/600/") : null;
+export async function fotoParaPdf(url: string, tamanho: "grande" | "pequena" = "grande"): Promise<Uint8Array | null> {
+  const chave = tamanho + url;
+  if (guardadas.has(chave)) return guardadas.get(chave)!;
+  // a pequena usa a versão de 600 px do site, quando existe; a grande, a original
+  const menor = tamanho === "pequena" && /\/img\/produtos\/(?!600\/)/.test(url) ? url.replace("/img/produtos/", "/img/produtos/600/") : null;
   let bruto = menor ? await baixar(menor) : null;
   if (!bruto) bruto = await baixar(url);
+  const lado = tamanho === "grande" ? 1100 : 360;
   let jpg: Uint8Array | null = null;
   if (bruto) {
     try {
-      jpg = new Uint8Array(await sharp(bruto).rotate().resize(420, 420, { fit: "inside", withoutEnlargement: true }).flatten({ background: { r: 243, g: 245, b: 247 } }).jpeg({ quality: 78, mozjpeg: true }).toBuffer());
+      jpg = new Uint8Array(await sharp(bruto).rotate().resize(lado, lado, { fit: "inside", withoutEnlargement: true }).flatten({ background: { r: 255, g: 255, b: 255 } }).jpeg({ quality: tamanho === "grande" ? 80 : 74, mozjpeg: true }).toBuffer());
     } catch { jpg = null; }
   }
   if (guardadas.size > 400) guardadas.clear();
-  guardadas.set(url, jpg);
+  guardadas.set(chave, jpg);
   return jpg;
 }
