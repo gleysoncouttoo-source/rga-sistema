@@ -20,9 +20,11 @@
     "fflate": "^0.8.2",
     "next": "15.5.29",
     "nodemailer": "^6.9.16",
+    "pdf-lib": "^1.17.1",
     "react": "19.1.10",
     "react-dom": "19.1.10",
     "server-only": "^0.0.1",
+    "sharp": "^0.35.5",
     "web-push": "3.6.7",
     "zod": "^4.6.7"
   },
