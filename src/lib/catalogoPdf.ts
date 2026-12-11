@@ -96,7 +96,7 @@ export async function gerarCatalogoPdf(d: DadosCatalogo): Promise<Uint8Array> {
           secao: titulo, nome: l.variacao ? `${p.nome} - ${l.variacao}` : p.nome, codigo: l.codigo || p.codigo || "",
           descricao: (p.descricao ?? "").trim(), acabamento: (p.acabamento ?? "").trim(),
           precos: l.precos, prazo: l.prazo, minimo: l.minimo,
-          fotos: [...new Set([l.foto, ...p.fotos].filter((f): f is string => !!f))].slice(0, 5),
+          fotos: [...new Set([l.foto, ...p.fotos].filter((f): f is string => !!f))].slice(0, 7),
         });
       }
     }
@@ -118,6 +118,13 @@ export async function gerarCatalogoPdf(d: DadosCatalogo): Promise<Uint8Array> {
     }
   }));
   const foto = (u: string, t: "grande" | "pequena") => fotos.get(t + u) ?? (t === "pequena" ? fotos.get("grande" + u) : null) ?? null;
+  // só entram produtos com foto; a foto principal é a 1ª que carregou
+  for (const it of itens) it.fotos = it.fotos.filter((u, k) => !!foto(u, k === 0 ? "grande" : "pequena"));
+  for (let k = itens.length - 1; k >= 0; k--) if (!itens[k].fotos.length) itens.splice(k, 1);
+  for (const it of itens) if (!fotos.get("grande" + it.fotos[0])) {
+    const u = it.fotos[0], b = await d.carregarFoto(u, "grande").catch(() => null);
+    if (b && b.length > 4) fotos.set("grande" + u, await (b[0] === 0x89 && b[1] === 0x50 ? pdf.embedPng(b) : pdf.embedJpg(b)).catch(() => null));
+  }
 
   const texto = (pg: PDFPage, t: string, x: number, y: number, size: number, font: PDFFont, color: RGB) => pg.drawText(textoPdf(t), { x, y, size, font, color });
   const direita = (pg: PDFPage, t: string, xd: number, y: number, size: number, font: PDFFont, color: RGB) => texto(pg, t, xd - font.widthOfTextAtSize(textoPdf(t), size), y, size, font, color);
@@ -136,13 +143,12 @@ export async function gerarCatalogoPdf(d: DadosCatalogo): Promise<Uint8Array> {
   capa.drawRectangle({ x: (W - 60) / 2, y: meio + 104, width: 60, height: 3, color: ACENTO });
   centro(capa, "CATÁLOGO DE PRODUTOS", meio + 66, 30, neg, BRANCO);
   centro(capa, "Fechaduras, maçanetas e acessórios", meio + 40, 13, reg, CINZA);
-  const caixaY = meio - 190, caixaH = 160;
+  const caixaY = meio - 142, caixaH = 112;
   capa.drawRectangle({ x: M + 30, y: caixaY, width: W - 2 * M - 60, height: caixaH, color: cor("#24272B") });
   capa.drawRectangle({ x: M + 30, y: caixaY, width: 4, height: caixaH, color: ACENTO });
   const linhaCapa = (rot: string, val: string, y: number) => { texto(capa, rot.toUpperCase(), M + 56, y + 17, 8, neg, ACENTO); texto(capa, val, M + 56, y, 15, neg, BRANCO); };
   linhaCapa("Representante", rep, caixaY + caixaH - 46);
   linhaCapa("Gerado em", `${dia} às ${hora}`, caixaY + caixaH - 94);
-  linhaCapa("Produtos", `${itens.length}${d.minimoTotal ? `   |   pedido mínimo de ${d.minimoTotal} peças no total` : ""}`, caixaY + caixaH - 142);
   capa.drawRectangle({ x: M, y: 96, width: W - 2 * M, height: 0.6, color: GRAFITE });
   texto(capa, "R.G.A Indústria e Ferramentaria de Precisão", M, 74, 10, neg, BRANCO);
   texto(capa, "Estrada de Salinas, 40  |  Nova Friburgo/RJ  |  CEP 28635-000", M, 59, 8.5, reg, CINZA);
@@ -207,29 +213,29 @@ export async function gerarCatalogoPdf(d: DadosCatalogo): Promise<Uint8Array> {
   for (const it of itens) {
     const pg = nova(it.secao);
     let y = H - 106;
-    for (const l of quebrar(it.nome, neg, 19, W - 2 * M, 3)) { texto(pg, l, M, y, 19, neg, ESCURO); y -= 23; }
+    for (const l of quebrar(it.nome, neg, 17, W - 2 * M, 2)) { texto(pg, l, M, y, 17, neg, ESCURO); y -= 20; }
     const sub = [it.codigo ? `Cód. ${it.codigo}` : "", it.acabamento ? `Acabamento: ${it.acabamento}` : ""].filter(Boolean).join("      ");
     if (sub) { texto(pg, sub, M, y + 5, 9.5, reg, SUAVE); y -= 13; }
-    if (it.descricao) for (const l of quebrar(it.descricao, reg, 9, W - 2 * M, 2)) { texto(pg, l, M, y + 3, 9, reg, SUAVE); y -= 12; }
+    if (it.descricao) for (const l of quebrar(it.descricao, reg, 9, W - 2 * M, 1)) { texto(pg, l, M, y + 3, 9, reg, SUAVE); y -= 12; }
 
     // fotos: do texto até o quadro do preço
-    const PRECO_Y = 58, PRECO_H = 116;
-    const fundo = PRECO_Y + PRECO_H + 14;
-    const topo = y - 4;
-    const extras = it.fotos.slice(1, 5);
-    const TH = extras.length ? 100 : 0;
+    const PRECO_Y = 54, PRECO_H = 100;
+    const fundo = PRECO_Y + PRECO_H + 10;
+    const topo = y - 2;
+    const extras = it.fotos.slice(1, 7);
+    const TH = extras.length ? 76 : 0;
     const gy = fundo + (TH ? TH + 10 : 0), gh = topo - gy;
     pg.drawRectangle({ x: M, y: gy, width: W - 2 * M, height: gh, color: BRANCO, borderColor: BORDA, borderWidth: 0.8 });
     const principal = it.fotos[0] ? foto(it.fotos[0], "grande") : null;
-    if (principal) imagemEm(pg, principal, M, gy, W - 2 * M, gh, 20);
+    if (principal) imagemEm(pg, principal, M, gy, W - 2 * M, gh, 8);
     else centro(pg, "Foto em atualização", gy + gh / 2, 11, reg, CINZA);
     if (TH) {
-      const tw = (W - 2 * M - 3 * 10) / 4;
+      const cols = Math.max(4, extras.length), tw = (W - 2 * M - (cols - 1) * 8) / cols;
       extras.forEach((u, k) => {
-        const x = M + k * (tw + 10);
+        const x = M + k * (tw + 8);
         pg.drawRectangle({ x, y: fundo, width: tw, height: TH, color: BRANCO, borderColor: BORDA, borderWidth: 0.8 });
         const im = foto(u, "pequena");
-        if (im) imagemEm(pg, im, x, fundo, tw, TH, 6);
+        if (im) imagemEm(pg, im, x, fundo, tw, TH, 4);
       });
     }
 
@@ -238,27 +244,27 @@ export async function gerarCatalogoPdf(d: DadosCatalogo): Promise<Uint8Array> {
     pg.drawRectangle({ x: M, y: PRECO_Y, width: 5, height: PRECO_H, color: ACENTO });
     const px = M + 26, topoP = PRECO_Y + PRECO_H;
     if (it.precos) {
-      texto(pg, "ATACADO À VISTA", px, topoP - 30, 8.5, neg, ACENTO);
-      texto(pg, reais(it.precos.atacado_avista), px, topoP - 68, 34, neg, BRANCO);
-      texto(pg, "por unidade", px, topoP - 86, 8.5, reg, CINZA);
+      texto(pg, "ATACADO À VISTA", px, topoP - 26, 8.5, neg, ACENTO);
+      texto(pg, reais(it.precos.atacado_avista), px, topoP - 60, 32, neg, BRANCO);
+      texto(pg, "por unidade", px, topoP - 77, 8.5, reg, CINZA);
     } else {
-      texto(pg, "PREÇO", px, topoP - 30, 8.5, neg, ACENTO);
-      texto(pg, "Sob consulta", px, topoP - 64, 26, neg, BRANCO);
+      texto(pg, "PREÇO", px, topoP - 26, 8.5, neg, ACENTO);
+      texto(pg, "Sob consulta", px, topoP - 58, 24, neg, BRANCO);
     }
     const cx = M + 262;
-    pg.drawRectangle({ x: cx - 20, y: PRECO_Y + 20, width: 0.8, height: PRECO_H - 40, color: GRAFITE });
+    pg.drawRectangle({ x: cx - 20, y: PRECO_Y + 16, width: 0.8, height: PRECO_H - 32, color: GRAFITE });
     if (it.precos) {
-      texto(pg, "CARTÃO DE CRÉDITO", cx, topoP - 30, 7.5, neg, CINZA);
-      texto(pg, reais(it.precos.cartao), cx, topoP - 48, 15, neg, BRANCO);
-      texto(pg, "PARCELADO ATACADO", cx, topoP - 72, 7.5, neg, CINZA);
-      texto(pg, reais(it.precos.parcelado_atacado), cx, topoP - 90, 15, neg, BRANCO);
+      texto(pg, "CARTÃO DE CRÉDITO", cx, topoP - 26, 7.5, neg, CINZA);
+      texto(pg, reais(it.precos.cartao), cx, topoP - 43, 14, neg, BRANCO);
+      texto(pg, "PARCELADO ATACADO", cx, topoP - 62, 7.5, neg, CINZA);
+      texto(pg, reais(it.precos.parcelado_atacado), cx, topoP - 79, 14, neg, BRANCO);
     }
     const ix = W - M - 118;
-    pg.drawRectangle({ x: ix - 20, y: PRECO_Y + 20, width: 0.8, height: PRECO_H - 40, color: GRAFITE });
-    texto(pg, "PRAZO DE ENTREGA", ix, topoP - 30, 7.5, neg, CINZA);
-    texto(pg, quebrar(it.prazo || "A combinar", neg, 11, 108, 1)[0] ?? "", ix, topoP - 48, 11, neg, BRANCO);
-    texto(pg, "QUANTIDADE MÍNIMA", ix, topoP - 72, 7.5, neg, CINZA);
-    texto(pg, it.minimo ? `${it.minimo} unidades` : "Sem mínimo", ix, topoP - 90, 11, neg, BRANCO);
+    pg.drawRectangle({ x: ix - 20, y: PRECO_Y + 16, width: 0.8, height: PRECO_H - 32, color: GRAFITE });
+    texto(pg, "PRAZO DE ENTREGA", ix, topoP - 26, 7.5, neg, CINZA);
+    texto(pg, quebrar(it.prazo || "A combinar", neg, 11, 108, 1)[0] ?? "", ix, topoP - 43, 11, neg, BRANCO);
+    texto(pg, "QUANTIDADE MÍNIMA", ix, topoP - 62, 7.5, neg, CINZA);
+    texto(pg, it.minimo ? `${it.minimo} unidades` : "Sem mínimo", ix, topoP - 79, 11, neg, BRANCO);
   }
 
   // página de cada produto na tabela de preços (capa = 1)
