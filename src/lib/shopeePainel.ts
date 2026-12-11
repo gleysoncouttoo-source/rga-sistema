@@ -14,8 +14,12 @@ export type Painel = {
   devolucoes: number | null; // devoluções/reembolsos em aberto
   hoje: Numeros; ontem: Numeros; semana: Numeros; semanaPassada: Numeros;
   ads: { saldo: number | null; hoje: AdsDia; ontem: AdsDia; semana: AdsDia } | null;
+  /** Anúncios que mais venderam (unidades e valor), por período. Painéis antigos no cache não têm. */
+  ranking?: Record<Periodo, Vendido[]>;
   erros: string[];
 };
+export type Periodo = "hoje" | "ontem" | "semana" | "semanaPassada";
+export type Vendido = { chave: string; nome: string; foto: string | null; loja: string; un: number; valor: number };
 type AdsDia = { gasto: number; vendas: number; roas: number | null };
 
 const CHAVE = "shopeePainel";
@@ -63,12 +67,21 @@ async function pedidosDesde(l: Loja, de: number) {
     if (!j.response?.more) break;
     cursor = j.response.next_cursor;
   }
-  const out: { criado: number; valor: number; status: string }[] = [];
+  type ItemApi = { item_id: number; item_name: string; model_quantity_purchased?: number; model_discounted_price?: number; model_original_price?: number; image_info?: { image_url?: string } };
+  const out: { criado: number; valor: number; status: string; itens: { id: string; nome: string; foto: string | null; un: number; valor: number }[] }[] = [];
   for (let i = 0; i < sns.length; i += 50) {
-    const j = await chamar<{ response: { order_list: { create_time: number; total_amount?: number; order_status: string }[] } }>("GET", "/api/v2/order/get_order_detail", {
-      order_sn_list: sns.slice(i, i + 50).join(","), response_optional_fields: "total_amount",
+    const j = await chamar<{ response: { order_list: { create_time: number; total_amount?: number; order_status: string; item_list?: ItemApi[] }[] } }>("GET", "/api/v2/order/get_order_detail", {
+      order_sn_list: sns.slice(i, i + 50).join(","), response_optional_fields: "total_amount,item_list",
     }, l);
-    for (const o of j.response?.order_list ?? []) out.push({ criado: o.create_time, valor: o.total_amount ?? 0, status: o.order_status });
+    for (const o of j.response?.order_list ?? []) {
+      const itens = (o.item_list ?? []).map((it) => {
+        const un = it.model_quantity_purchased ?? 0;
+        return { id: String(it.item_id), nome: it.item_name, foto: it.image_info?.image_url ?? null, un, valor: un * (it.model_discounted_price ?? it.model_original_price ?? 0) };
+      });
+      // Valor de vendas = preço dos produtos vendidos (sem frete pago pelo comprador), como no relatório de vendas.
+      const valor = itens.length ? itens.reduce((t, x) => t + x.valor, 0) : (o.total_amount ?? 0);
+      out.push({ criado: o.create_time, valor, status: o.order_status, itens });
+    }
   }
   return out;
 }
@@ -102,6 +115,7 @@ async function ads(l: Loja, hoje: number, semana: number) {
 
 async function puxar(shopId: string): Promise<Painel> {
   const l = await loja(shopId);
+  const nomeLoja = l.con.nomeLoja ?? `Loja ${shopId}`;
   const erros: string[] = [];
   const tenta = async <T,>(nome: string, f: () => Promise<T>): Promise<T | null> => {
     try { return await f(); } catch (e) { erros.push(`${nome}: ${e instanceof Error ? e.message : e}`); return null; }
@@ -120,11 +134,31 @@ async function puxar(shopId: string): Promise<Painel> {
     const ps = vale.filter((p) => p.criado >= de && p.criado < ate);
     return { vendas: ps.reduce((s, p) => s + p.valor, 0), pedidos: ps.length };
   };
+  const ranking = (de: number, ate: number): Vendido[] => {
+    const m = new Map<string, Vendido>();
+    for (const p of vale) if (p.criado >= de && p.criado < ate) for (const it of p.itens) {
+      const k = `${shopId}:${it.id}`;
+      const v = m.get(k) ?? { chave: k, nome: it.nome, foto: it.foto, loja: nomeLoja, un: 0, valor: 0 };
+      v.un += it.un; v.valor += it.valor;
+      m.set(k, v);
+    }
+    return topo([...m.values()]);
+  };
   return {
     em: new Date().toISOString(), aProcessar, processados, cancelamentos, devolucoes,
     hoje: soma(hoje, t + 1), ontem: soma(hoje - 86400, hoje), semana: soma(semana, t + 1), semanaPassada: soma(semanaPassada, semana),
     ads: propaganda, erros,
+    ranking: pedidos ? { hoje: ranking(hoje, t + 1), ontem: ranking(hoje - 86400, hoje), semana: ranking(semana, t + 1), semanaPassada: ranking(semanaPassada, semana) } : undefined,
   };
+}
+
+const TOPO = 20;
+const topo = (vs: Vendido[]) => vs.sort((a, b) => b.un - a.un || b.valor - a.valor).slice(0, TOPO);
+function juntarRanking(a: Painel["ranking"], b: Painel["ranking"]): Painel["ranking"] {
+  if (!a || !b) return a ?? b;
+  const r = {} as Record<Periodo, Vendido[]>;
+  for (const k of ["hoje", "ontem", "semana", "semanaPassada"] as Periodo[]) r[k] = topo([...(a[k] ?? []), ...(b[k] ?? [])]);
+  return r;
 }
 
 /** Painel de uma loja, guardado até 15 min (ou puxado de novo). */
@@ -134,7 +168,7 @@ async function painelLoja(shopId: string, forcar: boolean): Promise<Painel> {
   if (guardado && !forcar) {
     try {
       const p = JSON.parse(guardado.valor) as Painel;
-      if (Date.now() - new Date(p.em).getTime() < VALIDADE) return p;
+      if (p.ranking && Date.now() - new Date(p.em).getTime() < VALIDADE) return p;
     } catch { /* refaz */ }
   }
   const p = await puxar(shopId);
@@ -154,6 +188,7 @@ export function somarPaineis(ps: Painel[]): Painel {
     cancelamentos: somaNul(a.cancelamentos, b.cancelamentos), devolucoes: somaNul(a.devolucoes, b.devolucoes),
     hoje: somaN(a.hoje, b.hoje), ontem: somaN(a.ontem, b.ontem), semana: somaN(a.semana, b.semana), semanaPassada: somaN(a.semanaPassada, b.semanaPassada),
     ads: !a.ads ? b.ads : !b.ads ? a.ads : { saldo: somaNul(a.ads.saldo, b.ads.saldo), hoje: somaAds(a.ads.hoje, b.ads.hoje), ontem: somaAds(a.ads.ontem, b.ads.ontem), semana: somaAds(a.ads.semana, b.ads.semana) },
+    ranking: juntarRanking(a.ranking, b.ranking),
     erros: [...a.erros, ...b.erros],
   }));
 }

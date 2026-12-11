@@ -1,4 +1,5 @@
-import type { Painel } from "@/lib/shopeePainel";
+import type { Painel, Periodo } from "@/lib/shopeePainel";
+import IrPara from "@/components/IrPara";
 import { brl, dataHora, num } from "@/lib/formato";
 
 function Var({ atual, antes, texto }: { atual: number; antes: number; texto: string }) {
@@ -10,7 +11,13 @@ function Var({ atual, antes, texto }: { atual: number; antes: number; texto: str
 const n = (v: number | null) => (v == null ? "—" : num(v));
 const LINK = "https://seller.shopee.com.br/portal/sale/order";
 
-export default function PainelShopee({ p, loja, atualizar, nota = true }: { p: Painel; loja: React.ReactNode; atualizar?: React.ReactNode; nota?: boolean }) {
+const PERIODOS: { k: Periodo; nome: string }[] = [
+  { k: "hoje", nome: "Hoje" }, { k: "ontem", nome: "Ontem" }, { k: "semana", nome: "Nesta semana" }, { k: "semanaPassada", nome: "Semana passada" },
+];
+
+export default function PainelShopee({ p, loja, atualizar, nota = true, periodo }: { p: Painel; loja: React.ReactNode; atualizar?: React.ReactNode; nota?: boolean; periodo?: Periodo }) {
+  const rank = periodo && p.ranking ? p.ranking[periodo] ?? [] : null;
+  const variasLojas = rank ? new Set(rank.map((r) => r.loja)).size > 1 || (p.ranking && new Set(Object.values(p.ranking).flat().map((r) => r.loja)).size > 1) : false;
   const devol = p.cancelamentos == null && p.devolucoes == null ? null : (p.cancelamentos ?? 0) + (p.devolucoes ?? 0);
   const ticket = (x: { vendas: number; pedidos: number }) => (x.pedidos ? brl(x.vendas / x.pedidos, 2) : "—");
   return (
@@ -42,7 +49,32 @@ export default function PainelShopee({ p, loja, atualizar, nota = true }: { p: P
         </div>
       )}
 
-      {nota && <p className="suave" style={{ marginTop: 0 }}>Vendas = pedidos pagos (sem cancelados), no horário de Brasília. Visitantes, cliques no produto e taxa de conversão a Shopee não libera pela API: esses só no Seller Centre.</p>}
+      {rank && (
+        <div className="tabela" style={{ marginBottom: 12 }}>
+          <div className="topo" style={{ marginBottom: 6 }}>
+            <h3 style={{ margin: 0 }}>Produtos que mais venderam</h3>
+            <IrPara valor={`/vendas/shopee?periodo=${periodo}`} opcoes={PERIODOS.map((x) => ({ href: `/vendas/shopee?periodo=${x.k}`, nome: x.nome }))} />
+          </div>
+          {rank.length === 0 ? <p className="suave">Nenhuma venda neste período.</p> : (
+            <table>
+              <thead><tr><th style={{ width: 32 }}>#</th><th>Anúncio</th><th className="n">Unidades vendidas</th><th className="n">Valor de vendas</th></tr></thead>
+              <tbody>{rank.map((r, i) => (
+                <tr key={r.chave}>
+                  <td>{i + 1}</td>
+                  <td><div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                    {r.foto ? <img src={r.foto} alt="" width={40} height={40} style={{ borderRadius: 6, objectFit: "cover", flexShrink: 0 }} /> : null}
+                    <div>{r.nome}{variasLojas && <div className="suave">{r.loja}</div>}</div>
+                  </div></td>
+                  <td className="n">{num(r.un)}</td>
+                  <td className="n">{brl(r.valor, 2)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {nota && <p className="suave" style={{ marginTop: 0 }}>Vendas = valor dos produtos nos pedidos pagos (sem frete e sem cancelados), no horário de Brasília. Só Shopee: TikTok ainda não está ligado. Visitantes, cliques no produto e taxa de conversão a Shopee não libera pela API: esses só no Seller Centre.</p>}
       {p.erros.length > 0 && (
         <details className="suave"><summary>{p.erros.length} número(s) a Shopee não devolveu</summary><ul>{p.erros.map((e) => <li key={e}>{e}</li>)}</ul></details>
       )}
