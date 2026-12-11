@@ -416,6 +416,10 @@ details > summary.btn::-webkit-details-marker { display: none; }
 .rep-caixa { max-width: 440px; margin: 30px auto; }
 .rep-form { display: flex; flex-direction: column; gap: 14px; }
 .cat-filtros { display: grid; grid-template-columns: 2fr 1fr 1fr 1.2fr; gap: 10px; margin-bottom: 10px; }
+.rep-baixar-cat { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
+.rep-baixar-cat .btn { text-decoration: none; }
+.rep-baixar-cat .btn.desab { opacity: .65; cursor: progress; }
+@media (max-width: 640px) { .rep-baixar-cat .btn { width: 100%; text-align: center; } }
 .cat-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
 .cat-card { background: var(--card); border: 1px solid var(--borda); border-radius: var(--raio); overflow: hidden; display: flex; flex-direction: column; }
 .cat-foto { position: relative; aspect-ratio: 1 / 1; background: #fff; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--linha); color: var(--suave); font-size: .8rem; }
