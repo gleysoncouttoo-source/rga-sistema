@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { exigirRep, sairRep, comoRep, hashCompativel } from "@/lib/repAuth";
 import { lerAjustes, textoCondicoes, TIPOS } from "@/lib/rep";
 import { lerAreas, textoAreas } from "@/lib/repArea";
+import InstalarRep from "@/components/rep/InstalarRep";
 
 async function trocarSenha(form: FormData) {
   "use server";
@@ -41,6 +42,10 @@ export default async function ContaRep({ searchParams }: { searchParams: Promise
         <p className="suave">Para mudar seus dados, fale com a R.G.A: <a href={`https://wa.me/${aj.whatsapp}`} target="_blank" rel="noreferrer">WhatsApp</a></p>
       </div>
       {cond && <div className="card"><h2 style={{ marginTop: 0 }}>Condições comerciais</h2><p style={{ whiteSpace: "pre-wrap" }}>{cond}</p></div>}
+      <div className="card">
+        <h2 style={{ marginTop: 0 }}>App no celular</h2>
+        <InstalarRep fixo />
+      </div>
       <div className="card">
         <h2 style={{ marginTop: 0 }}>Materiais</h2>
         {materiais.length === 0 ? <p className="suave">Nenhum material no momento.</p> : (

@@ -441,6 +441,18 @@ details > summary.btn::-webkit-details-marker { display: none; }
 .cat-desc summary { cursor: pointer; font-size: .82rem; color: var(--suave); }
 .cat-desc p { font-size: .85rem; margin: 6px 0; }
 .cat-add { display: grid; grid-template-columns: 80px 1fr; gap: 6px; }
+.cat-card, .cat-info { min-width: 0; }
+.cat-add > * { min-width: 0; width: 100%; box-sizing: border-box; }
+.rep-instalar { position: relative; display: flex; align-items: center; gap: 12px; background: var(--grafite); color: #fff; border-radius: var(--raio); border-left: 4px solid var(--acento); padding: 12px 14px; margin: 0 0 14px; }
+.rep-instalar img { width: 44px; height: 44px; border-radius: 10px; flex: none; }
+.rep-instalar-txt { flex: 1; min-width: 0; line-height: 1.3; padding-right: 18px; }
+.rep-instalar-txt b { display: block; font-size: .98rem; }
+.rep-instalar-txt span { font-size: .82rem; color: var(--grafite-txt); }
+.rep-instalar .btn { white-space: nowrap; }
+.rep-instalar-x { position: absolute; top: 4px; right: 6px; background: none; border: 0; color: var(--grafite-txt); font-size: 1.4rem; line-height: 1; padding: 2px 4px; cursor: pointer; }
+.rep-instalar-ajuda { background: var(--acento-claro); border: 1px solid var(--acento); color: var(--texto); border-radius: var(--raio); padding: 10px 12px; margin: -6px 0 14px; font-size: .9rem; }
+.rep-instalar-ok { color: var(--ok); font-weight: 600; }
+@media (max-width: 640px) { .rep-instalar { flex-wrap: wrap; } .rep-instalar .btn { flex: 1 1 100%; } }
 .cat-add input { min-height: 42px; padding: 0 10px; text-align: right; }
 .cat-add .btn { min-height: 42px; padding: 0 10px; }
 .cat-erro { color: var(--erro); font-size: .78rem; }
@@ -475,7 +487,8 @@ details > summary.btn::-webkit-details-marker { display: none; }
 @media (max-width: 760px) {
   .rep-topo { padding: 8px 12px; gap: 8px; }
   .rep-marca img { height: 28px; }
-  .rep-nav { order: 3; flex-basis: 100%; }
+  .rep-nav { order: 3; flex-basis: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; overflow: visible; white-space: normal; }
+  .rep-nav a { text-align: center; padding: 7px 4px; font-size: .88rem; }
   .rep-ola { display: none; }
   .rep-conteudo { padding: 16px 12px 120px; }
   .cat-filtros { grid-template-columns: 1fr 1fr; }
