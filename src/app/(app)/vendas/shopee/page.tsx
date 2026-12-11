@@ -11,7 +11,7 @@ import AbasVendas from "@/components/AbasVendas";
 import { headers } from "next/headers";
 import { configShopee, urlAutorizacao, sincronizar, lojasConectadas } from "@/lib/shopeeApi";
 import { sincronizarSeAntigo } from "@/lib/shopeeAuto";
-import { painelShopee, type Painel } from "@/lib/shopeePainel";
+import { painelShopee, type Painel, type Periodo } from "@/lib/shopeePainel";
 import { previsaoSemana } from "@/lib/previsaoSemana";
 import PainelShopee from "@/components/PainelShopee";
 
@@ -73,9 +73,10 @@ async function desligar(form: FormData) {
   revalidatePath("/vendas/shopee");
 }
 
-export default async function Shopee({ searchParams }: { searchParams: Promise<{ erro?: string; ok?: string; conectado?: string; loja?: string }> }) {
+export default async function Shopee({ searchParams }: { searchParams: Promise<{ erro?: string; ok?: string; conectado?: string; loja?: string; periodo?: string }> }) {
   const u = await exigir("vendas");
-  const { erro, ok, conectado } = await searchParams;
+  const { erro, ok, conectado, periodo: per } = await searchParams;
+  const periodo: Periodo = (["hoje", "ontem", "semana", "semanaPassada"] as const).find((x) => x === per) ?? "hoje";
   await sincronizarSeAntigo();
   const cfgApi = configShopee();
   const podeEditar = pode(u.permissoes, "vendas", "editar");
@@ -115,7 +116,7 @@ export default async function Shopee({ searchParams }: { searchParams: Promise<{
       {blocos.map((b) => (
         <div className="card" key={b.chave} style={b.chave === "todas" ? { borderTop: "4px solid var(--acento)" } : undefined}>
           {b.p ? (
-            <PainelShopee p={b.p} loja={b.titulo} nota={b.chave === "todas" || blocos.length === 1}
+            <PainelShopee p={b.p} loja={b.titulo} nota={b.chave === "todas" || blocos.length === 1} periodo={b.chave === "todas" || blocos.length === 1 ? periodo : undefined}
               atualizar={<form action={conexao}><input type="hidden" name="a" value="painel" /><input type="hidden" name="loja" value={b.loja} /><button className="btn sec peq">Atualizar</button></form>} />
           ) : <div className="aviso erro">{b.titulo}: não consegui puxar os números ({b.erro || "tente de novo em instantes."})</div>}
         </div>
